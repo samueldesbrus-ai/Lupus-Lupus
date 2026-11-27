@@ -60,9 +60,9 @@ class Walker {
   }
   move(dx, dy, dt) {
     const len = Math.hypot(dx, dy);
-    this.moving = len > 0;
-    if (!len) return;
-    const sp = SPEED * dt / len;
+    this.moving = len > 0.05;
+    if (!this.moving) return;
+    const sp = SPEED * dt * Math.min(1, len) / len;
     const nx = this.x + dx * sp, ny = this.y + dy * sp;
     if (!blocked(nx, ny)) { this.x = nx; this.y = ny; }
     else if (!blocked(nx, this.y)) this.x = nx;
@@ -171,6 +171,33 @@ function toggleHouse() {
   else if (nearDoor()) me.inside = true;
 }
 $('#act').onclick = toggleHouse;
+
+// ---------- Commandes tactiles : joystick qui apparaît sous le doigt ----------
+const stick = { id: null, x0: 0, y0: 0, dx: 0, dy: 0 };
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (isTouch) document.body.classList.add('touch');
+cv.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || stick.id !== null) return;
+  document.body.classList.add('touch');
+  stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY; stick.dx = stick.dy = 0;
+  const s = $('#stick'); s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px'; s.style.display = 'block';
+  $('#knob').style.transform = '';
+  $('#hint').style.display = 'none';
+});
+cv.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stick.id) return;
+  let dx = e.clientX - stick.x0, dy = e.clientY - stick.y0;
+  const d = Math.hypot(dx, dy), max = 50;
+  if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+  stick.dx = d > 8 ? dx / max : 0; stick.dy = d > 8 ? dy / max : 0;
+  $('#knob').style.transform = `translate(${dx}px, ${dy}px)`;
+});
+const endStick = (e) => { if (e.pointerId !== stick.id) return; stick.id = null; stick.dx = stick.dy = 0; $('#stick').style.display = 'none'; };
+cv.addEventListener('pointerup', endStick);
+cv.addEventListener('pointercancel', endStick);
+cv.style.touchAction = 'none';
+$('#tEnter').onclick = toggleHouse;
+$('#tLantern').onclick = () => { me.lantern = !me.lantern; };
 $('#btnOut').onclick = toggleHouse;
 
 // ---------- Rendu ----------
@@ -182,7 +209,7 @@ function resize() {
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   dark.width = cv.width; dark.height = cv.height;
-  scale = Math.max(W / 1050, H / 620) * dpr;
+  scale = (W < H ? Math.max(W / 520, H / 941) : Math.max(W / 1050, H / 620)) * dpr;
 }
 addEventListener('resize', resize);
 resize();
@@ -199,6 +226,7 @@ function frame(now) {
     if (keys.has('s') || keys.has('arrowdown')) dy += 1;
     if (keys.has('q') || keys.has('a') || keys.has('arrowleft')) dx -= 1;
     if (keys.has('d') || keys.has('arrowright')) dx += 1;
+    if (stick.id !== null) { dx += stick.dx; dy += stick.dy; }
   }
   me.move(dx, dy, dt);
   me.tick(dt);
@@ -294,6 +322,9 @@ function frame(now) {
   $('#act').style.display = !me.inside && nearDoor() ? 'block' : 'none';
   $('#act').innerHTML = '<kbd>E</kbd> Entrer chez moi';
   $('#inside2').classList.toggle('show', me.inside);
+  $('#tEnter').disabled = !me.inside && !nearDoor();
+  $('#tEnter').textContent = me.inside ? 'Sortir' : 'Entrer chez moi';
+  $('#tLantern').style.display = nightF > 0.5 ? '' : 'none';
   requestAnimationFrame(frame);
 }
 window.__t2d = { me, bots, setNight };
