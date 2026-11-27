@@ -69,6 +69,52 @@ $('#btnCreate').onclick = async () => {
   $('#homeMsg').textContent = 'Impossible de créer la salle. Vérifie ta connexion.';
 };
 
+// ---------- Mode test : seul avec des bots ----------
+const soloBtn = document.createElement('button');
+soloBtn.id = 'btnSolo';
+soloBtn.className = 'btn ghost';
+soloBtn.textContent = 'Tester seul avec des bots';
+$('#btnCreate').after(soloBtn);
+soloBtn.onclick = async () => {
+  const name = $('#name').value.trim() || 'Moi';
+  localStorage.setItem('lupus-name', name);
+  await net.solo();
+  host = new Host(net, { solo: true });
+  host.settings.durations = { jour: 45, nuit: 60, debat: 20, vote: 15 };
+  host.settings.testRole = 'random';
+  net.toHost({ t: 'hello', name });
+  setTimeout(() => { for (let i = 0; i < 6; i++) host.addBot(); }, 0);
+};
+
+const testBox = document.createElement('div');
+testBox.id = 'testBox';
+testBox.className = 'testbox';
+$('#btnStart').before(testBox);
+
+const nextBtn = document.createElement('button');
+nextBtn.id = 'btnNext';
+nextBtn.className = 'btn small';
+nextBtn.textContent = 'Phase suivante ⏭';
+nextBtn.onclick = () => net.toHost({ t: 'skip' });
+$('#game').appendChild(nextBtn);
+
+function renderTestBox(m) {
+  testBox.style.display = m.solo ? '' : 'none';
+  $('#btnCopy').style.display = m.solo ? 'none' : '';
+  nextBtn.style.display = m.solo ? 'block' : 'none';
+  if (!m.solo) return;
+  const role = m.settings.testRole || 'random';
+  const opts = [['random', 'Au hasard'], ...Object.entries(ROLES).filter(([, r]) => r.ready).map(([k, r]) => [k, r.name])];
+  testBox.innerHTML = `<div><b>Partie d'essai</b> : les autres joueurs sont des bots. Le bouton « Phase suivante » en haut à droite fait avancer le jeu.</div>
+    <label>Ta carte <select id="testRole">${opts.map(([k, n]) => `<option value="${k}" ${k === role ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="row"><button class="btn small ghost" id="botAdd">+ un bot</button><button class="btn small ghost" id="botRm">− un bot</button></div>
+    <label class="check"><input type="checkbox" id="showRoles" ${S.showRoles ? 'checked' : ''}> Afficher les rôles des bots au-dessus de leur tête</label>`;
+  $('#testRole').onchange = (e) => { const st = structuredClone(S.settings); st.testRole = e.target.value; net.toHost({ t: 'settings', settings: st }); };
+  $('#botAdd').onclick = () => net.toHost({ t: 'addbot' });
+  $('#botRm').onclick = () => net.toHost({ t: 'rmbot' });
+  $('#showRoles').onchange = (e) => { S.showRoles = e.target.checked; };
+}
+
 $('#btnJoin').onclick = async () => {
   const name = myName(); if (!name) return;
   const code = $('#code').value.trim().toUpperCase();
@@ -95,9 +141,10 @@ function renderLobby(m) {
   show('lobby');
   const isHost = !!host;
   $('#lobbyCode').textContent = m.code;
+  renderTestBox(m);
   $('#lobbyCount').textContent = `(${m.players.length}/12)`;
   $('#lobbyPlayers').innerHTML = m.players.map((p) =>
-    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}</li>`).join('');
+    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}</li>`).join('');
   const n = m.players.length;
   $('#lobbyHint').textContent = n < 3 ? 'Il faut au moins 3 joueurs pour lancer.' : n < 6 ? 'Ça marche, mais c\'est plus drôle à partir de 6 joueurs.' : '';
   $('#btnStart').style.display = isHost ? '' : 'none';
@@ -358,7 +405,8 @@ function resetFigs() {
   for (const f of corpses.values()) scene.remove(f.root);
   figs.clear(); corpses.clear();
   S.players.forEach((p, i) => {
-    const f = new Figurine(p.color, p.name, i);
+    const hr = host?.solo && S.showRoles && p.id !== S.me ? host.players.get(p.id)?.role : null;
+    const f = new Figurine(p.color, hr ? `${p.name} · ${ROLES[hr].name}` : p.name, i);
     scene.add(f.root);
     figs.set(p.id, f);
   });

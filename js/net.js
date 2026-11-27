@@ -63,6 +63,15 @@ export class Net {
     });
   }
 
+  // Partie de test seul : aucun réseau, tout reste dans la page.
+  solo() {
+    this.isHost = true;
+    this.soloMode = true;
+    this.code = 'TEST';
+    this.id = rid();
+    return Promise.resolve(this.id);
+  }
+
   // ---------- Envois ----------
   toHost(msg) {
     if (this.isHost) { queueMicrotask(() => this.onHost(this.id, msg)); return; }
@@ -72,12 +81,14 @@ export class Net {
 
   toAll(msg) { // hôte uniquement
     queueMicrotask(() => this.onClient(msg));
+    if (this.soloMode) return;
     if (this.local) return this._post('*', msg);
     for (const c of this.conns.values()) if (c.open) c.send(msg);
   }
 
   toOne(id, msg) { // hôte uniquement
     if (id === this.id) { queueMicrotask(() => this.onClient(msg)); return; }
+    if (this.soloMode) return;
     if (this.local) return this._post(id, msg);
     const c = this.conns.get(id);
     if (c && c.open) c.send(msg);

@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
 import { dealRoles, ROLES } from './roles.js';
-import { HOUSES, PLACE, BELL } from './layout.js';
+import { HOUSES, PLACE, BELL, BOARD, collide } from './layout.js';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -9,10 +9,14 @@ const KILL_RANGE = 2.2, REPORT_RANGE = 2.8, HOUSE_RANGE = 2.4, BELL_RANGE = 2.6;
 const KILL_COOLDOWN = 25000;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const BOT_NAMES = ['Léon', 'Margot', 'Firmin', 'Rose', 'Gaspard', 'Jeanne', 'Albert', 'Suzanne', 'Octave', 'Lucie', 'Marcel', 'Odette'];
 
 export class Host {
-  constructor(net) {
+  constructor(net, opts = {}) {
     this.net = net;
+    this.solo = !!opts.solo;
+    this.botSeq = 0;
     this.players = new Map();
     this.order = [];
     this.phase = 'lobby';
@@ -37,6 +41,9 @@ export class Host {
       case 'settings': if (from === this.net.id && this.phase === 'lobby') { this.settings = m.settings; this.sendLobby(); } return;
       case 'start': if (from === this.net.id && this.phase === 'lobby') this.start(); return;
       case 'restart': if (from === this.net.id && this.phase === 'fin') this.toLobby(); return;
+      case 'addbot': if (from === this.net.id && this.phase === 'lobby') this.addBot(); return;
+      case 'rmbot': if (from === this.net.id && this.phase === 'lobby') this.removeBot(); return;
+      case 'skip': if (from === this.net.id && this.solo && this.endsAt) this.endsAt = Date.now(); return;
     }
     if (!p) return;
     switch (m.t) {
@@ -88,9 +95,100 @@ export class Host {
 
   sendLobby() {
     this.net.toAll({
-      t: 'lobby', code: this.net.code, host: this.net.id, settings: this.settings,
-      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color }; }),
+      t: 'lobby', code: this.net.code, host: this.net.id, settings: this.settings, solo: this.solo,
+      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot }; }),
     });
+  }
+
+  // ---------- Bots (mode test) ----------
+  addBot() {
+    if (this.players.size >= 12) return;
+    const used = new Set([...this.players.values()].map((p) => p.name));
+    const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.botSeq + 1}`;
+    const id = `bot-${++this.botSeq}`;
+    this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 1, m: 0, lantern: true, bot: true });
+    this.order.push(id);
+    const used2 = new Set([...this.players.values()].filter((p) => p.id !== id).map((p) => p.color));
+    this.players.get(id).color = COLORS.find((c) => !used2.has(c)) || COLORS[0];
+    this.sendLobby();
+  }
+
+  removeBot() {
+    const id = [...this.order].reverse().find((x) => this.players.get(x)?.bot);
+    if (!id) return;
+    this.players.delete(id);
+    this.order = this.order.filter((x) => x !== id);
+    this.sendLobby();
+  }
+
+  randomGoal() {
+    const r = Math.random();
+    if (r < 0.3) { const h = pick(HOUSES); return { x: h.door.x, z: h.door.z }; }
+    if (r < 0.55) return { x: PLACE.x + (Math.random() - 0.5) * 8, z: PLACE.z + (Math.random() - 0.5) * 8 };
+    return { x: BOARD.minX + 3 + Math.random() * (BOARD.maxX - BOARD.minX - 6), z: BOARD.minZ + 3 + Math.random() * (BOARD.maxZ - BOARD.minZ - 6) };
+  }
+
+  botsTick() {
+    if (this.phase !== 'jour' && this.phase !== 'nuit') return;
+    const night = this.phase === 'nuit';
+    const elapsed = Date.now() - this.phaseStart;
+    const step = 4.2 * 0.1;
+    for (const p of this.players.values()) {
+      if (!p.bot || !p.alive) continue;
+      const home = HOUSES[p.house].door;
+      p.m = 0;
+      if (p.inHouse) {
+        if (!night && Math.random() < 0.03) { p.inHouse = false; p.x = home.x; p.z = home.z; this.sendState(); }
+        continue;
+      }
+      if (p.wait > 0) { p.wait -= 100; continue; }
+      let goal = p.goal;
+      if (night && p.homebody && elapsed > 3000) {
+        goal = home;
+        if (dist(p, home) < 1.6) { p.inHouse = true; this.sendState(); continue; }
+      }
+      if (night && p.role === 'loup-garou' && elapsed > 10000) {
+        let prey = null, bd = 10;
+        for (const q of this.players.values()) {
+          if (!q.alive || q.inHouse || q.role === 'loup-garou') continue;
+          const d = dist(p, q);
+          if (d < bd) { bd = d; prey = q; }
+        }
+        if (prey) {
+          goal = { x: prey.x, z: prey.z };
+          if (bd < 1.9) this.kill(p, prey);
+        }
+      }
+      if (p.role !== 'loup-garou' && this.bodies.some((b) => dist(p, b) < 2.6) && Math.random() < 0.08) { this.report(p); return; }
+      if (!goal || dist(p, goal) < 0.8 || (p.stuck || 0) > 12) {
+        p.goal = goal = this.randomGoal();
+        p.stuck = 0;
+        if (Math.random() < 0.35) { p.wait = 800 + Math.random() * 2500; continue; }
+      }
+      const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz) || 1;
+      const [nx, nz] = collide(p.x + (dx / d) * step, p.z + (dz / d) * step);
+      p.stuck = Math.hypot(nx - p.x, nz - p.z) < step * 0.3 ? (p.stuck || 0) + 1 : 0;
+      if (Math.abs(nx - p.x) > 0.01) p.f = nx > p.x ? 1 : -1;
+      p.x = nx; p.z = nz; p.m = 1;
+    }
+  }
+
+  botsVote() {
+    for (const p of this.players.values()) {
+      if (!p.bot || !p.alive) continue;
+      setTimeout(() => {
+        if (this.phase !== 'reunion-vote' || !p.alive) return;
+        const others = [...this.players.values()].filter((q) => q.alive && q.id !== p.id && !(p.role === 'loup-garou' && q.role === 'loup-garou'));
+        const counts = new Map();
+        for (const t of this.votes.values()) if (t !== 'skip') counts.set(t, (counts.get(t) || 0) + 1);
+        const lead = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+        let target;
+        if (lead && Math.random() < 0.45 && !(p.role === 'loup-garou' && this.players.get(lead[0])?.role === 'loup-garou')) target = lead[0];
+        else if (Math.random() < 0.12 || !others.length) target = 'skip';
+        else target = pick(others).id;
+        this.vote(p, target);
+      }, 1500 + Math.random() * 5000);
+    }
   }
 
   toLobby() {
@@ -103,6 +201,15 @@ export class Host {
   start() {
     const ids = [...this.order];
     const deck = dealRoles(ids.length, this.settings.roles);
+    const want = this.solo && this.settings.testRole;
+    if (want && want !== 'random') {
+      const i = ids.indexOf(this.net.id), j = deck.indexOf(want);
+      if (j >= 0) [deck[i], deck[j]] = [deck[j], deck[i]];
+      else {
+        if (deck[i] === 'loup-garou') { const k = deck.indexOf('villageois', 0); if (k >= 0 && k !== i) deck[k] = 'loup-garou'; }
+        deck[i] = want;
+      }
+    }
     const spots = HOUSES.map((_, i) => i);
     for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
     ids.forEach((id, i) => {
@@ -126,7 +233,16 @@ export class Host {
     this.phase = phase;
     this.endsAt = seconds ? Date.now() + seconds * 1000 : 0;
     this.extra = extra;
-    if (phase === 'nuit') for (const p of this.players.values()) { p.seenTonight = false; p.lantern = true; }
+    this.phaseStart = Date.now();
+    if (phase === 'nuit') for (const p of this.players.values()) { p.seenTonight = false; p.lantern = true; p.homebody = p.bot && p.role !== 'loup-garou' && Math.random() < 0.35; }
+    if (phase === 'reunion-vote') this.botsVote();
+    if (phase === 'chasseur' && this.players.get(extra.hunter)?.bot) {
+      setTimeout(() => {
+        const h = this.players.get(extra.hunter);
+        const t = pick([...this.players.values()].filter((q) => q.alive && q.id !== h.id));
+        this.shoot(h, t || null);
+      }, 2500);
+    }
     this.sendState();
   }
 
@@ -143,6 +259,7 @@ export class Host {
   }
 
   update() {
+    if (this.solo) this.botsTick();
     // positions
     if (this.phase !== 'lobby') {
       const list = [];

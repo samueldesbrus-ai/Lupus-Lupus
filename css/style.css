@@ -218,3 +218,12 @@ label { font-weight: 600; display: block; }
   .poster { height: 34vh; }
   #roleToggles { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* ---------- Mode test ---------- */
+#btnSolo { width: 100%; margin-top: 10px; }
+.testbox { background: #fff3d6; border: 2px dashed var(--ink); border-radius: 12px; padding: 10px 12px; margin: 12px 0; font-size: 14px; display: flex; flex-direction: column; gap: 8px; }
+.testbox label { font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.testbox select { font: 500 15px 'Fredoka', sans-serif; border: 2px solid var(--ink); border-radius: 8px; padding: 4px 6px; flex: 1; background: #fff; }
+.testbox .check { font-weight: 500; }
+.testbox .check input { width: auto; margin: 0; }
+#btnNext { position: absolute; top: 16px; right: 16px; z-index: 6; display: none; }

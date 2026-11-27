@@ -27,6 +27,10 @@ chasseur (dernière flèche en mourant). Sorcière, Cupidon et voleur arrivent b
 
 ## Tester seul
 
+Bouton **Tester seul avec des bots** sur l'accueil : les autres joueurs sont des bots qui se promènent, rentrent chez eux, chassent (s'ils sont loups), signalent les corps et votent. On peut choisir sa carte, afficher les rôles des bots et passer à la phase suivante.
+
+Pour tester le vrai multijoueur sans internet :
+
 Ouvrir `index.html?local=1` dans plusieurs onglets du même navigateur : les onglets se parlent
 directement, sans internet. Il faut un petit serveur local, par exemple :
 
