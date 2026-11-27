@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lupus Lupus — essai 2D</title>
+  <link rel="icon" href="assets/cards/loup-garou.webp">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    body { background: #1b1440; }
+    #c { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+    #hud { position: fixed; top: 14px; left: 14px; z-index: 5; background: var(--paper2); border: 3px solid var(--ink); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); font-size: 14px; max-width: 330px; }
+    #hud h3 { margin: 0 0 6px; color: var(--wine); font-size: 20px; }
+    #hud .row { margin-top: 8px; flex-wrap: wrap; }
+    #hud select { font: 500 14px 'Fredoka', sans-serif; border: 2px solid var(--ink); border-radius: 8px; padding: 3px 6px; }
+    #hud p { margin: 4px 0; }
+    #act { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 5; display: none; }
+    #inside2 { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 4; background: radial-gradient(circle at 50% 60%, rgba(150, 80, 40, 0.8), rgba(25, 12, 30, 0.97) 70%); }
+    #inside2.show { display: flex; }
+    #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #f6e6c0; font: 400 28px 'Luckiest Guy', sans-serif; z-index: 9; background: #1b1440; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <h3>Essai 2D</h3>
+    <p><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches : marcher</p>
+    <p><kbd>E</kbd> entrer / sortir de ta maison (porte de gauche en haut)</p>
+    <p><kbd>N</kbd> jour / nuit · <kbd>L</kbd> lanterne</p>
+    <p>Passe derrière une maison, le puits ou les sapins pour te cacher.</p>
+    <div class="row">
+      <label>Ton villageois <select id="who"></select></label>
+      <button class="btn small" id="btnNight">Nuit</button>
+    </div>
+  </div>
+  <button class="btn" id="act"></button>
+  <div id="inside2">
+    <div class="inside-card">
+      <div class="fire"><span></span><span></span><span></span></div>
+      <h3>Tu es chez toi</h3>
+      <p>Porte fermée, tu es à l'abri. Mais d'ici, tu ne vois rien de ce qui se passe dehors…</p>
+      <button class="btn" id="btnOut">Sortir <kbd>E</kbd></button>
+    </div>
+  </div>
+  <div id="loading">Chargement du village…</div>
+  <script type="module" src="js/test2d.js"></script>
+</body>
+</html>
