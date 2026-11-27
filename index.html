@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lupus Lupus</title>
+  <link rel="icon" href="assets/cards/loup-garou.webp">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+  <script src="vendor/peerjs.min.js"></script>
+</head>
+<body>
+  <!-- Accueil -->
+  <section id="home" class="screen active">
+    <div class="home-inner">
+      <img class="poster" src="assets/cards/dos.webp" alt="Lupus Lupus">
+      <div class="panel">
+        <h1>Lupus Lupus</h1>
+        <p class="tag">Un loup-garou où l'on joue les personnages : le jour on travaille, la nuit on survit.</p>
+        <label>Ton prénom
+          <input id="name" maxlength="16" placeholder="Ex. Samuel" autocomplete="off">
+        </label>
+        <button id="btnCreate" class="btn big">Créer une partie</button>
+        <div class="or">ou rejoindre avec un code</div>
+        <div class="row">
+          <input id="code" maxlength="4" placeholder="CODE" autocomplete="off">
+          <button id="btnJoin" class="btn">Rejoindre</button>
+        </div>
+        <p id="homeMsg" class="msg"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Salon -->
+  <section id="lobby" class="screen">
+    <div class="lobby-inner">
+      <div class="panel">
+        <div class="codebox">Code de la salle <b id="lobbyCode">----</b></div>
+        <button id="btnCopy" class="btn small ghost">Copier le lien d'invitation</button>
+        <h2>Joueurs <span id="lobbyCount"></span></h2>
+        <ul id="lobbyPlayers"></ul>
+        <p class="hint" id="lobbyHint"></p>
+        <button id="btnStart" class="btn big">Lancer la partie</button>
+        <p id="lobbyWait" class="msg">En attente du lancement par l'hôte…</p>
+      </div>
+      <div class="panel wide">
+        <h2>Les cartes en jeu</h2>
+        <p class="hint">Les loups-garous sont ajoutés automatiquement selon le nombre de joueurs. Le reste du paquet est complété par de simples villageois.</p>
+        <div id="roleToggles"></div>
+        <h2>Durées</h2>
+        <div id="durations"></div>
+        <h2>Commandes</h2>
+        <div class="keys">
+          <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches : se déplacer</span>
+          <span><kbd>E</kbd> entrer chez soi / dévorer (loup) / sonner la cloche</span>
+          <span><kbd>R</kbd> signaler un corps</span>
+          <span><kbd>L</kbd> lanterne (la nuit)</span>
+          <span><kbd>V</kbd> sonder un joueur (voyante)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Jeu -->
+  <section id="game" class="screen">
+    <div id="view"></div>
+    <div id="topbar"><span id="phaseName">—</span><span id="timer">0:00</span><span id="dayNum"></span></div>
+    <button id="mycard" title="Ma carte"><img alt=""></button>
+    <div id="allies"></div>
+    <div id="actions"></div>
+    <div id="toast"></div>
+    <div id="inside">
+      <div class="inside-card">
+        <div class="fire"><span></span><span></span><span></span></div>
+        <h3>Tu es chez toi</h3>
+        <p>Porte fermée, tu es à l'abri. Mais d'ici, tu ne vois rien de ce qui se passe dehors…</p>
+        <button class="btn" id="btnExit">Sortir <kbd>E</kbd></button>
+      </div>
+    </div>
+    <aside id="reunion">
+      <div class="r-head"><div id="rTitle">Réunion</div><div id="rStage"></div></div>
+      <div id="rGrid"></div>
+      <button id="btnSkip" class="btn small ghost">Ne voter contre personne</button>
+    </aside>
+    <div id="picker" class="modal">
+      <div class="modal-card">
+        <h3 id="pickTitle"></h3>
+        <div id="pickList"></div>
+        <button class="btn small ghost" id="pickCancel">Annuler</button>
+      </div>
+    </div>
+    <div id="end" class="modal">
+      <div class="modal-card wide">
+        <h2 id="endTitle"></h2>
+        <div id="endCards"></div>
+        <button class="btn big" id="btnAgain">Rejouer</button>
+        <p class="msg" id="endWait">En attente de l'hôte…</p>
+      </div>
+    </div>
+  </section>
+
+  <div id="cardstage"></div>
+  <div id="cardzoom" class="modal"><img alt=""><p></p></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
