@@ -1,13 +1,38 @@
 // Le village en papier découpé, posé comme un plateau de jeu sur une table.
 import * as THREE from 'three';
 import { mat, cut, poly, blob, circle, roundRect, glowTexture, paperTexture, rng, EDGE } from './paper.js';
-import { PLACE, BELL, HILL, PATH, HOUSES, TREES, WELL } from './layout.js';
+import { PLACE, BELL, HILL, PATH, HOUSES, TREES, WELL, HIDES, FENCES } from './layout.js';
 
 const flat = (m, y) => { m.rotation.x = -Math.PI / 2; m.position.y = y; return m; };
 const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, map: paperTexture(), ...extra });
 
 const DAY = { bg: '#f1e2cf', hemiSky: '#fff6e8', hemiGround: '#b9c8a0', hemi: 1.7, sun: 2.3, sunColor: '#fff1dc' };
-const NIGHT = { bg: '#141228', hemiSky: '#5a5f9c', hemiGround: '#1c1a2a', hemi: 0.22, sun: 0.38, sunColor: '#9fb0ff' };
+const NIGHT = { bg: '#191c44', hemiSky: '#5562b0', hemiGround: '#1d1d45', hemi: 0.3, sun: 0.42, sunColor: '#a3b2ff' };
+
+// Texture de pierres pour les murs des chaumières.
+let stoneTex = null;
+function stoneTexture() {
+  if (stoneTex) return stoneTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#d9cfc2'; g.fillRect(0, 0, 256, 256);
+  const r = rng(4);
+  for (let row = 0; row < 8; row++) {
+    let x = row % 2 ? -16 : 0;
+    while (x < 256) {
+      const w = 34 + r() * 22, h = 28;
+      const l = 236 + r() * 16;
+      g.fillStyle = `rgb(${l},${l - 6 - r() * 6},${l - 14 - r() * 6})`;
+      g.beginPath(); g.roundRect(x + 2, row * 32 + 2, w - 4, h, 9); g.fill();
+      x += w;
+    }
+  }
+  stoneTex = new THREE.CanvasTexture(c);
+  stoneTex.colorSpace = THREE.SRGBColorSpace;
+  stoneTex.wrapS = stoneTex.wrapT = THREE.RepeatWrapping;
+  return stoneTex;
+}
 
 export class Village {
   constructor(scene) {
@@ -24,6 +49,8 @@ export class Village {
     this.buildPlace();
     HOUSES.forEach((h, i) => this.buildHouse(h, i));
     TREES.forEach((t) => this.buildTree(t));
+    HIDES.forEach((h) => (h.type === 'meule' ? this.buildStack(h) : this.buildBush(h)));
+    FENCES.forEach((f) => this.buildFence(f));
     this.buildTufts();
     this.buildBackdrop();
     this.setNight(0);
@@ -158,7 +185,7 @@ export class Village {
     g.position.set(h.x, 0, h.z);
     g.rotation.y = h.rot;
     g.scale.setScalar(h.scale);
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 2.6), mat(h.wall));
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(3, 2.2, 2.6), new THREE.MeshLambertMaterial({ color: h.wall, map: stoneTexture() }));
     walls.position.y = 1.1; walls.castShadow = walls.receiveShadow = true;
     g.add(walls);
     for (const z of [1.3, -1.3]) {
@@ -170,8 +197,11 @@ export class Village {
     const a = Math.PI / 4, L = 2.85, ridge = 3.72;
     const fringe = (len, half) => {
       const pts = [[0, -half], [0, half]];
-      const n = 12;
-      for (let k = 0; k <= n; k++) pts.push([len - (k % 2) * 0.22, half - (2 * half * k) / n]);
+      const n = 9, steps = n * 6;
+      for (let k = 0; k <= steps; k++) {
+        const f = (k % 6) / 6;
+        pts.push([len - 0.2 + 0.2 * Math.sin(Math.PI * f), half - (2 * half * k) / steps]);
+      }
       return poly(pts);
     };
     for (const side of [1, -1]) {
@@ -179,18 +209,18 @@ export class Village {
       const y = new THREE.Vector3(0, 0, -side);
       const z = new THREE.Vector3().crossVectors(x, y);
       const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      const low = cut(fringe(L, 1.7), '#e6c07a', 0.14, { edge: '#f3dca8' });
-      low.quaternion.copy(q);
-      low.position.set(0, ridge, 0).addScaledVector(z, 0.07);
-      const top = cut(fringe(L * 0.62, 1.66), '#f0d391', 0.12, { edge: '#f8e7bf' });
-      top.quaternion.copy(q);
-      top.position.set(0, ridge, 0).addScaledVector(z, 0.2);
-      g.add(low, top);
+      const layers = [[1, '#e0a04a', 0.07], [0.68, '#ebb55c', 0.19], [0.38, '#f4c979', 0.3]];
+      for (const [k, col, off] of layers) {
+        const m = cut(fringe(L * k, 1.72 - off * 0.1), col, 0.12, { edge: '#f7dfae' });
+        m.quaternion.copy(q);
+        m.position.set(0, ridge, 0).addScaledVector(z, off);
+        g.add(m);
+      }
     }
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 3.5), mat('#d8aa60'));
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 3.5), mat('#d99a45'));
     cap.position.y = ridge + 0.2; cap.castShadow = true;
     g.add(cap);
-    const chim = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.2, 0.42), mat('#d9ab9c'));
+    const chim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.25, 0.46), new THREE.MeshLambertMaterial({ color: '#cfc4ba', map: stoneTexture() }));
     chim.position.set(-0.85, 3.4, -0.55); chim.castShadow = true;
     g.add(chim);
     // porte (prend la couleur du joueur qui habite ici)
@@ -271,12 +301,62 @@ export class Village {
     this.root.add(g);
   }
 
+  // ---------- Cachettes ----------
+  buildBush(b) {
+    const g = new THREE.Group();
+    g.position.set(b.x, 0, b.z);
+    const cols = ['#3f8c80', '#53a090', '#6ab5a2'];
+    for (const ry of [0, Math.PI / 2]) {
+      const half = new THREE.Group();
+      half.rotation.y = ry;
+      [[-0.6, 1.0, 1.0], [0.6, 1.05, 1.0], [0, 1.95, 1.1], [0.05, 0.75, 1.35]].forEach(([x, y, r], i) => {
+        const m = cut(blob(r, r * 0.85, 0.12, 18, i + b.x), cols[i % 3], 0.08);
+        m.position.set(x, y, 0.02 * i);
+        half.add(m);
+      });
+      g.add(half);
+    }
+    this.root.add(g);
+  }
+
+  buildStack(h) {
+    const g = new THREE.Group();
+    g.position.set(h.x, 0, h.z);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.35, 2.1, 14), mat('#e6b45a'));
+    base.position.y = 1.05;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(1.28, 1.7, 14), mat('#f0c56f'));
+    top.position.y = 2.95;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(1.27, 1.27, 0.18, 14), mat('#c98f3c'));
+    band.position.y = 1.95;
+    [base, top, band].forEach((m) => { m.castShadow = m.receiveShadow = true; g.add(m); });
+    this.root.add(g);
+  }
+
+  buildFence([x, z, a, len]) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = a;
+    const wood = mat('#9b7351');
+    const n = Math.round(len / 1.3);
+    for (let i = 0; i <= n; i++) {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), wood);
+      p.position.set(-len / 2 + (i * len) / n, 0.5, 0); p.castShadow = true;
+      g.add(p);
+    }
+    for (const y of [0.4, 0.78]) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(len + 0.3, 0.12, 0.08), mat('#a98160'));
+      r.position.y = y; r.castShadow = true;
+      g.add(r);
+    }
+    this.root.add(g);
+  }
+
   // ---------- Herbes et fleurs ----------
   buildTufts() {
     const r = rng(21);
     const greens = ['#8fbf7f', '#a3cc8e', '#7db37a'];
     const petals = ['#f7b2bd', '#fde2a7', '#c8b6ff', '#ffffff', '#ffc9a3'];
-    const far = (x, z) => HOUSES.every((h) => Math.hypot(h.x - x, h.z - z) > 3) &&
+    const far = (x, z) => HOUSES.every((h) => Math.hypot(h.x - x, h.z - z) > 3) && HIDES.every((h) => Math.hypot(h.x - x, h.z - z) > 1.8) &&
       Math.hypot((x - HILL.x) / HILL.rx, (z - HILL.z) / HILL.rz) > 1.05 && Math.hypot(x - PLACE.x, z - PLACE.z) > 6;
     let n = 0;
     while (n < 110) {

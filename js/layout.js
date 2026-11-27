@@ -34,11 +34,22 @@ export const TREES = [
 
 export const WELL = { x: PLACE.x, z: PLACE.z, r: 1.4 };
 
+// Cachettes : buissons et meules assez hauts pour disparaître derrière.
+export const HIDES = [
+  { x: -4.5, z: 5.5, type: 'buisson' }, { x: 18.5, z: 0.5, type: 'buisson' }, { x: -17.5, z: 1.5, type: 'buisson' },
+  { x: 3, z: -14.5, type: 'buisson' }, { x: -11, z: 10, type: 'buisson' }, { x: 12.5, z: 10.5, type: 'buisson' },
+  { x: -11.5, z: -1, type: 'meule' }, { x: 7.5, z: 9, type: 'meule' }, { x: 20, z: 8.5, type: 'meule' }, { x: -7, z: -14.5, type: 'meule' },
+].map((h) => ({ ...h, r: h.type === 'meule' ? 1.35 : 1.1 }));
+
+// Clôtures décoratives [x, z, angle, longueur]
+export const FENCES = [[-19, 6.5, 0.3, 4], [11.5, 3.5, -0.5, 3.5], [-3.5, -15.5, 0, 4], [22, -5.5, 1.4, 4], [-23, -6, 1.6, 3.5]];
+
 const CIRCLES = [
   ...HOUSES.map((h) => ({ x: h.x, z: h.z, r: 2.3 * h.scale })),
   ...TREES.map((t) => ({ x: t.x, z: t.z, r: 0.75 })),
   { x: WELL.x, z: WELL.z, r: WELL.r + 0.3 },
   { x: BELL.x, z: BELL.z, r: 0.45 },
+  ...HIDES.map((h) => ({ x: h.x, z: h.z, r: h.r })),
 ];
 
 // Repousse un point hors des obstacles et du plateau.
@@ -53,4 +64,11 @@ export function collide(x, z, r = 0.45) {
   x = Math.max(BOARD.minX, Math.min(BOARD.maxX, x));
   z = Math.max(BOARD.minZ, Math.min(BOARD.maxZ, z));
   return [x, z];
+}
+
+// Direction de la planche de sprites (0 face, 1 3/4 avant droit, 2 profil droit, 3 3/4 arrière droit,
+// 4 dos, 5 3/4 arrière gauche, 6 profil gauche, 7 3/4 avant gauche) d'après un déplacement à l'écran.
+export function dirFrom(dx, dz) {
+  const a = Math.atan2(dx, dz);
+  return ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
 }

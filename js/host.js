@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
 import { dealRoles, ROLES } from './roles.js';
-import { HOUSES, PLACE, BELL, BOARD, collide } from './layout.js';
+import { HOUSES, PLACE, BELL, BOARD, collide, dirFrom } from './layout.js';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -71,7 +71,7 @@ export class Host {
     if (this.players.size >= 12) { this.net.toOne(id, { t: 'refused', why: 'La salle est pleine (12 joueurs).' }); return; }
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
-    this.players.set(id, { id, name: (name || 'Anonyme').slice(0, 16), color, x: 0, z: 0, f: 1, m: 0, lantern: true });
+    this.players.set(id, { id, name: (name || 'Anonyme').slice(0, 16), color, x: 0, z: 0, f: 0, m: 0, lantern: true });
     this.order.push(id);
     this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
     this.sendLobby();
@@ -106,7 +106,7 @@ export class Host {
     const used = new Set([...this.players.values()].map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.botSeq + 1}`;
     const id = `bot-${++this.botSeq}`;
-    this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 1, m: 0, lantern: true, bot: true });
+    this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 0, m: 0, lantern: true, bot: true });
     this.order.push(id);
     const used2 = new Set([...this.players.values()].filter((p) => p.id !== id).map((p) => p.color));
     this.players.get(id).color = COLORS.find((c) => !used2.has(c)) || COLORS[0];
@@ -168,7 +168,7 @@ export class Host {
       const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz) || 1;
       const [nx, nz] = collide(p.x + (dx / d) * step, p.z + (dz / d) * step);
       p.stuck = Math.hypot(nx - p.x, nz - p.z) < step * 0.3 ? (p.stuck || 0) + 1 : 0;
-      if (Math.abs(nx - p.x) > 0.01) p.f = nx > p.x ? 1 : -1;
+      if (Math.hypot(nx - p.x, nz - p.z) > 0.01) p.f = dirFrom(nx - p.x, nz - p.z);
       p.x = nx; p.z = nz; p.m = 1;
     }
   }
@@ -337,7 +337,7 @@ export class Host {
     alive.forEach((p, i) => {
       const a = (i / alive.length) * Math.PI * 2 + Math.PI / 2;
       p.x = PLACE.x + Math.cos(a) * 4.2; p.z = PLACE.z + Math.sin(a) * 4.2; p.inHouse = false; p.m = 0;
-      p.f = Math.cos(a) > 0 ? -1 : 1;
+      p.f = dirFrom(PLACE.x - p.x, PLACE.z - p.z);
       this.net.toOne(p.id, { t: 'tp', x: p.x, z: p.z });
     });
     const deaths = this.pending.map((id) => { const p = this.players.get(id); return { id, name: p.name, role: p.role, cause: p.cause }; });

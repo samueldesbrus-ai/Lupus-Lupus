@@ -4,10 +4,10 @@ import { Net } from './net.js';
 import { Host } from './host.js';
 import { ROLES, SPECIALS, cardUrl } from './roles.js';
 import { Village } from './village.js';
-import { Figurine } from './figurine.js';
+import { Character } from './character.js';
 import { Cards } from './cards.js';
 import { sfx } from './audio.js';
-import { collide, HOUSES, PLACE, BELL, BOARD } from './layout.js';
+import { collide, HOUSES, PLACE, BELL, BOARD, dirFrom } from './layout.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -17,7 +17,7 @@ const S = {
   me: null, hostId: null, role: null, allies: [], phase: 'home', players: [], byId: new Map(),
   endsAt: 0, day: 0, bodies: [], extra: {}, votes: new Map(), known: new Map(),
   killReadyAt: 0, seenTonight: false, lantern: true, inHouse: false,
-  pos: { x: 0, z: 0 }, f: 1, moving: false, poses: new Map(), settings: null, lobbyPlayers: [],
+  pos: { x: 0, z: 0 }, f: 0, moving: false, poses: new Map(), settings: null, lobbyPlayers: [],
 };
 window.__S = S; // debug
 window.__dbg = { get night() { return nightF; }, get pull() { return pullT; } };
@@ -98,10 +98,33 @@ nextBtn.textContent = 'Phase suivante ⏭';
 nextBtn.onclick = () => net.toHost({ t: 'skip' });
 $('#game').appendChild(nextBtn);
 
+// Réglage de la caméra (mode test)
+const camPanel = document.createElement('div');
+camPanel.id = 'camPanel';
+camPanel.innerHTML = `<label>Plongée <input type="range" id="camElev" min="20" max="80" step="1"><span id="camElevV"></span></label>
+  <label>Distance <input type="range" id="camDist" min="9" max="28" step="0.5"><span id="camDistV"></span></label>`;
+$('#game').appendChild(camPanel);
+function syncCam() {
+  $('#camElev').value = Math.round(CAM.elev * 180 / Math.PI);
+  $('#camDist').value = CAM.dist;
+  $('#camElevV').textContent = $('#camElev').value + '°';
+  $('#camDistV').textContent = CAM.dist;
+}
+camPanel.addEventListener('input', () => {
+  CAM.elev = +$('#camElev').value * Math.PI / 180;
+  CAM.dist = +$('#camDist').value;
+  localStorage.setItem('lupus-cam-elev', $('#camElev').value);
+  localStorage.setItem('lupus-cam-dist', CAM.dist);
+  syncCam();
+});
+camPanel.addEventListener('keydown', (e) => e.stopPropagation());
+
 function renderTestBox(m) {
   testBox.style.display = m.solo ? '' : 'none';
   $('#btnCopy').style.display = m.solo ? 'none' : '';
   nextBtn.style.display = m.solo ? 'block' : 'none';
+  camPanel.style.display = m.solo ? 'flex' : 'none';
+  syncCam();
   if (!m.solo) return;
   const role = m.settings.testRole || 'random';
   const opts = [['random', 'Au hasard'], ...Object.entries(ROLES).filter(([, r]) => r.ready).map(([k, r]) => [k, r.name])];
@@ -406,13 +429,32 @@ function resetFigs() {
   figs.clear(); corpses.clear();
   S.players.forEach((p, i) => {
     const hr = host?.solo && S.showRoles && p.id !== S.me ? host.players.get(p.id)?.role : null;
-    const f = new Figurine(p.color, hr ? `${p.name} · ${ROLES[hr].name}` : p.name, i);
+    const f = new Character(p.color, hr ? `${p.name} · ${ROLES[hr].name}` : p.name, 'villageois03', { xray: p.id === S.me });
     scene.add(f.root);
     figs.set(p.id, f);
   });
 }
 
 function pull() { pullT = 2.4; }
+
+// Caméra : angle de plongée et distance (réglables en mode test).
+const CAM = {
+  elev: (+localStorage.getItem('lupus-cam-elev') || 50) * Math.PI / 180,
+  dist: +localStorage.getItem('lupus-cam-dist') || 15,
+};
+window.__cam = CAM;
+
+// Luminosité d'un personnage : pleine le jour, la nuit seulement près d'une lanterne.
+const lanterns = [];
+function lightAt(p, t) {
+  if (nightF < 0.01) return 1;
+  let b = 0.22;
+  for (const [x, z, r] of lanterns) {
+    const d = Math.hypot(p.x - x, p.z - z);
+    if (d < r) b += (1 - d / r) * 1.1;
+  }
+  return 1 + (Math.min(1, b) - 1) * nightF;
+}
 
 // ====================== Commandes ======================
 const keys = new Set();
@@ -502,7 +544,7 @@ function loop() {
     if (alive) [nx, nz] = collide(nx, nz);
     else { nx = Math.max(BOARD.minX, Math.min(BOARD.maxX, nx)); nz = Math.max(BOARD.minZ, Math.min(BOARD.maxZ, nz)); }
     S.pos.x = nx; S.pos.z = nz;
-    if (Math.abs(dx) > 0) S.f = Math.sign(dx);
+    S.f = dirFrom(dx, dz);
   }
   sendT -= dt;
   if (sendT <= 0 && S.me && S.phase !== 'lobby') {
@@ -516,6 +558,17 @@ function loop() {
   village.setNight(nightF);
   village.update(dt, t);
   const night = nightF > 0.5;
+
+  // lanternes allumées (pour éclairer les personnages)
+  lanterns.length = 0;
+  for (const p of S.players) {
+    const f = figs.get(p.id); if (!f || !p.alive) continue;
+    const q = S.poses.get(p.id);
+    const isMe = p.id === S.me;
+    if (isMe ? (S.lantern && !S.inHouse) : (q && q.lan && !q.inH)) {
+      lanterns.push([f.root.position.x, f.root.position.z, isMe ? (S.role === 'petite-fille' ? 12 : 7.5) : 4.5]);
+    }
+  }
 
   // personnages
   const meDead = me && !me.alive;
@@ -534,13 +587,13 @@ function loop() {
     const ghost = !p.alive;
     f.root.visible = !inH && (!ghost || meDead);
     if (ghost) f.setGhost(true);
-    f.setCape(night && !ghost);
     const lan = night && !ghost && (isMe ? S.lantern : !!q.lan);
     if (f.lanternOn !== lan) f.setLantern(lan);
     const ally = S.role === 'loup-garou' && S.allies.includes(p.id);
     f.label.visible = !ghost && (!night || ally || isMe) && f.root.visible;
     f.ring.visible = !night && !ghost;
-    f.animate(dt, t, isMe ? S.moving : !!q.m, isMe ? S.f : q.f);
+    f.brightness = lightAt(f.root.position, t);
+    f.animate(dt, t, isMe ? S.moving : !!q.m, isMe ? S.f : q.f, CAM.elev);
     if (lan && f.root.visible && !isMe) others.push([dist(S.pos, f.root.position), f]);
   }
   // corps
@@ -549,7 +602,7 @@ function loop() {
   for (const b of S.bodies) {
     if (corpses.has(b.id)) continue;
     const p = S.byId.get(b.id);
-    const c = new Figurine(p?.color || '#ccc', p?.name || '', 0);
+    const c = new Character(p?.color || '#ccc', p?.name || '');
     c.setDead(true);
     c.root.position.set(b.x, 0, b.z);
     c.f = b.f || 1;
@@ -558,7 +611,7 @@ function loop() {
     scene.add(c.root);
     corpses.set(b.id, c);
   }
-  for (const c of corpses.values()) { c.setCape(night); c.animate(dt, t, 0, c.f); }
+  for (const c of corpses.values()) { c.brightness = lightAt(c.root.position, t); c.animate(dt, t, 0, c.f, CAM.elev); }
 
   // lumières des lanternes
   const myFig = figs.get(S.me);
@@ -579,15 +632,15 @@ function loop() {
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 1 } : S.pos;
   pullT = Math.max(0, pullT - dt);
   const pk = pullT > 0 ? Math.sin(Math.min(1, pullT / 2.4) * Math.PI) : 0;
-  const near = S.phase.startsWith('reunion') ? [focus.x, 15, focus.z + 13.5] : [focus.x, 12.5, focus.z + 10.5];
-  const far = [0, 38, 44];
+  const D = S.phase.startsWith('reunion') ? CAM.dist + 4 : CAM.dist;
+  const near = [focus.x, Math.sin(CAM.elev) * D, focus.z + Math.cos(CAM.elev) * D];
+  const far = [0, 40, 40];
   const want = new THREE.Vector3(near[0] + (far[0] - near[0]) * pk, near[1] + (far[1] - near[1]) * pk, near[2] + (far[2] - near[2]) * pk);
   const lookW = new THREE.Vector3(focus.x * (1 - pk), 1.2, (focus.z - 0.5) * (1 - pk) - 2 * pk);
   camPos.lerp(want, Math.min(1, dt * 3));
   camLook.lerp(lookW, Math.min(1, dt * 3.5));
   camera.position.copy(camPos);
   camera.lookAt(camLook);
-  village.fade(focus.x, focus.z, dt);
 
   // interface
   hudT -= dt;

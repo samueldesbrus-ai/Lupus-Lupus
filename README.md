@@ -44,6 +44,6 @@ puis `http://localhost:8000/?local=1`.
 
 - Three.js (rendu 3D), PeerJS (multijoueur pair à pair, l'hôte arbitre la partie), aucune étape de build.
 - `js/host.js` : règles et arbitrage (tourne chez l'hôte) · `js/main.js` : écrans, commandes, caméra ·
-  `js/village.js` : décor · `js/figurine.js` : personnages · `js/cards.js` : animations de cartes ·
+  `js/village.js` : décor · `js/character.js` : personnages animés (planches de sprites 8 directions, `assets/sprites/`) · `js/cards.js` : animations de cartes ·
   `js/layout.js` : disposition du village · `js/roles.js` : rôles.
 - Mise en ligne : site statique (Netlify, dossier racine, pas de commande de build).
