@@ -1,6 +1,6 @@
 // Lupus Lupus — essai 2D : décor dessiné, personnages en planches 8 directions,
 // tri par profondeur (on passe derrière les maisons), nuit percée par les lanternes.
-import { dirFrom } from './layout.js';
+import { dirFrom } from './world2d.js';
 
 const BASE = document.documentElement.dataset.base || '';
 const cv = document.getElementById('c');

@@ -1,16 +1,17 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
 import { dealRoles, ROLES } from './roles.js';
-import { HOUSES, PLACE, BELL, BOARD, collide, dirFrom } from './layout.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot } from './world2d.js';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
 
-const KILL_RANGE = 2.2, REPORT_RANGE = 2.8, HOUSE_RANGE = 2.4, BELL_RANGE = 2.6;
+const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.house, BELL_RANGE = RANGE.bell;
 const KILL_COOLDOWN = 25000;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const BOT_NAMES = ['Léon', 'Margot', 'Firmin', 'Rose', 'Gaspard', 'Jeanne', 'Albert', 'Suzanne', 'Octave', 'Lucie', 'Marcel', 'Odette'];
+// Prénoms des douze villageois dessinés, dans l'ordre des planches (le n-ième joueur porte le n-ième costume).
+const BOT_NAMES = ['Basile', 'Alma', 'Idris', 'Jeanne', 'Milo', 'Naya', 'Éloi', 'Rosa', 'Sacha', 'Inès', 'Abel', 'Maëlle'];
 
 export class Host {
   constructor(net, opts = {}) {
@@ -104,7 +105,8 @@ export class Host {
   addBot() {
     if (this.players.size >= 12) return;
     const used = new Set([...this.players.values()].map((p) => p.name));
-    const name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.botSeq + 1}`;
+    let name = BOT_NAMES[this.order.length % BOT_NAMES.length];
+    if (used.has(name)) name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.botSeq + 1}`;
     const id = `bot-${++this.botSeq}`;
     this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 0, m: 0, lantern: true, bot: true });
     this.order.push(id);
@@ -124,31 +126,30 @@ export class Host {
   randomGoal() {
     const r = Math.random();
     if (r < 0.3) { const h = pick(HOUSES); return { x: h.door.x, z: h.door.z }; }
-    if (r < 0.55) return { x: PLACE.x + (Math.random() - 0.5) * 8, z: PLACE.z + (Math.random() - 0.5) * 8 };
-    return { x: BOARD.minX + 3 + Math.random() * (BOARD.maxX - BOARD.minX - 6), z: BOARD.minZ + 3 + Math.random() * (BOARD.maxZ - BOARD.minZ - 6) };
+    return randomSpot();
   }
 
   botsTick() {
     if (this.phase !== 'jour' && this.phase !== 'nuit') return;
     const night = this.phase === 'nuit';
     const elapsed = Date.now() - this.phaseStart;
-    const step = 4.2 * 0.1;
+    const stepLen = SPEED * 0.1;
     for (const p of this.players.values()) {
       if (!p.bot || !p.alive) continue;
       const home = HOUSES[p.house].door;
       p.m = 0;
       if (p.inHouse) {
-        if (!night && Math.random() < 0.03) { p.inHouse = false; p.x = home.x; p.z = home.z; this.sendState(); }
+        if (!night && Math.random() < 0.03) { p.inHouse = false; p.x = home.x; p.z = home.z + 12; this.sendState(); }
         continue;
       }
       if (p.wait > 0) { p.wait -= 100; continue; }
       let goal = p.goal;
       if (night && p.homebody && elapsed > 3000) {
         goal = home;
-        if (dist(p, home) < 1.6) { p.inHouse = true; this.sendState(); continue; }
+        if (dist(p, home) < 30) { p.inHouse = true; this.sendState(); continue; }
       }
       if (night && p.role === 'loup-garou' && elapsed > 10000) {
-        let prey = null, bd = 10;
+        let prey = null, bd = 320;
         for (const q of this.players.values()) {
           if (!q.alive || q.inHouse || q.role === 'loup-garou') continue;
           const d = dist(p, q);
@@ -156,19 +157,20 @@ export class Host {
         }
         if (prey) {
           goal = { x: prey.x, z: prey.z };
-          if (bd < 1.9) this.kill(p, prey);
+          if (bd < KILL_RANGE * 0.85) this.kill(p, prey);
         }
       }
-      if (p.role !== 'loup-garou' && this.bodies.some((b) => dist(p, b) < 2.6) && Math.random() < 0.08) { this.report(p); return; }
-      if (!goal || dist(p, goal) < 0.8 || (p.stuck || 0) > 12) {
+      if (p.role !== 'loup-garou' && this.bodies.some((b) => dist(p, b) < REPORT_RANGE) && Math.random() < 0.08) { this.report(p); return; }
+      if (!goal || dist(p, goal) < 14 || (p.stuck || 0) > 12) {
         p.goal = goal = this.randomGoal();
         p.stuck = 0;
         if (Math.random() < 0.35) { p.wait = 800 + Math.random() * 2500; continue; }
       }
       const dx = goal.x - p.x, dz = goal.z - p.z, d = Math.hypot(dx, dz) || 1;
-      const [nx, nz] = collide(p.x + (dx / d) * step, p.z + (dz / d) * step);
-      p.stuck = Math.hypot(nx - p.x, nz - p.z) < step * 0.3 ? (p.stuck || 0) + 1 : 0;
-      if (Math.hypot(nx - p.x, nz - p.z) > 0.01) p.f = dirFrom(nx - p.x, nz - p.z);
+      const sl = Math.min(stepLen, d);
+      const [nx, nz] = step(p.x, p.z, (dx / d) * sl, (dz / d) * sl);
+      p.stuck = Math.hypot(nx - p.x, nz - p.z) < sl * 0.3 ? (p.stuck || 0) + 1 : 0;
+      if (Math.hypot(nx - p.x, nz - p.z) > 0.5) p.f = dirFrom(dx, dz);
       p.x = nx; p.z = nz; p.m = 1;
     }
   }
@@ -210,13 +212,15 @@ export class Host {
         deck[i] = want;
       }
     }
-    const spots = HOUSES.map((_, i) => i);
+    // quatre chaumières pour tout le village : on se les partage
+    const spots = ids.map((_, i) => i % HOUSES.length);
     for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
     ids.forEach((id, i) => {
       const p = this.players.get(id);
       Object.assign(p, { role: deck[i], alive: true, inHouse: false, house: spots[i], lastKill: 0, lantern: true, bellUsed: false, seenTonight: false, m: 0 });
       const h = HOUSES[p.house];
-      p.x = h.door.x; p.z = h.door.z;
+      p.x = h.door.x + ((i % 3) - 1) * 40; p.z = h.door.z + 10;
+      p.skin = this.order.indexOf(id);
     });
     this.day = 1;
     this.bodies = []; this.pending = []; this.votes.clear();
@@ -253,7 +257,7 @@ export class Host {
       bodies: this.bodies,
       players: this.order.filter((id) => this.players.has(id)).map((id) => {
         const p = this.players.get(id);
-        return { id, name: p.name, color: p.color, alive: p.alive, house: p.house, inHouse: p.inHouse };
+        return { id, name: p.name, color: p.color, alive: p.alive, house: p.house, inHouse: p.inHouse, skin: p.skin };
       }),
     });
   }
@@ -263,7 +267,7 @@ export class Host {
     // positions
     if (this.phase !== 'lobby') {
       const list = [];
-      for (const p of this.players.values()) list.push([p.id, +p.x.toFixed(2), +p.z.toFixed(2), p.f, p.m ? 1 : 0, p.lantern ? 1 : 0, p.inHouse ? 1 : 0, p.alive ? 1 : 0]);
+      for (const p of this.players.values()) list.push([p.id, Math.round(p.x), Math.round(p.z), p.f, p.m ? 1 : 0, p.lantern ? 1 : 0, p.inHouse ? 1 : 0, p.alive ? 1 : 0]);
       this.net.toAll({ t: 'poses', p: list });
     }
     if (!this.endsAt || Date.now() < this.endsAt) return;
@@ -285,7 +289,7 @@ export class Host {
     if (!p.alive || this.frozen() || this.phase === 'fin') return;
     const h = HOUSES[p.house];
     if (p.inHouse) {
-      p.inHouse = false; p.x = h.door.x; p.z = h.door.z;
+      p.inHouse = false; p.x = h.door.x; p.z = h.door.z + 12;
       this.net.toOne(p.id, { t: 'tp', x: p.x, z: p.z });
     } else if (dist(p, h.door) < HOUSE_RANGE) {
       p.inHouse = true;
@@ -335,8 +339,8 @@ export class Host {
     // tout le monde se rassemble autour du puits
     const alive = this.order.map((id) => this.players.get(id)).filter((p) => p && p.alive);
     alive.forEach((p, i) => {
-      const a = (i / alive.length) * Math.PI * 2 + Math.PI / 2;
-      p.x = PLACE.x + Math.cos(a) * 4.2; p.z = PLACE.z + Math.sin(a) * 4.2; p.inHouse = false; p.m = 0;
+      const sp = meetingSpot(i, alive.length);
+      p.x = sp.x; p.z = sp.z; p.inHouse = false; p.m = 0;
       p.f = dirFrom(PLACE.x - p.x, PLACE.z - p.z);
       this.net.toOne(p.id, { t: 'tp', x: p.x, z: p.z });
     });

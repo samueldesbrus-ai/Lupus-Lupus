@@ -1,13 +1,11 @@
 // Lupus Lupus — point d'entrée : écrans, réception des messages, rendu 3D, commandes.
-import * as THREE from 'three';
 import { Net } from './net.js';
 import { Host } from './host.js';
 import { ROLES, SPECIALS, cardUrl } from './roles.js';
-import { Village } from './village.js';
-import { Character } from './character.js';
+import { Renderer2D } from './render2d.js';
 import { Cards } from './cards.js';
 import { sfx } from './audio.js';
-import { collide, HOUSES, PLACE, BELL, BOARD, dirFrom } from './layout.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom } from './world2d.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -21,6 +19,7 @@ const S = {
 };
 window.__S = S; // debug
 window.__dbg = { get night() { return nightF; }, get pull() { return pullT; } };
+let nightF = 0, pullT = 0;
 
 // ====================== Écrans ======================
 function show(id) {
@@ -98,33 +97,13 @@ nextBtn.textContent = 'Phase suivante ⏭';
 nextBtn.onclick = () => net.toHost({ t: 'skip' });
 $('#game').appendChild(nextBtn);
 
-// Réglage de la caméra (mode test)
-const camPanel = document.createElement('div');
-camPanel.id = 'camPanel';
-camPanel.innerHTML = `<label>Plongée <input type="range" id="camElev" min="20" max="80" step="1"><span id="camElevV"></span></label>
-  <label>Distance <input type="range" id="camDist" min="9" max="28" step="0.5"><span id="camDistV"></span></label>`;
-$('#game').appendChild(camPanel);
-function syncCam() {
-  $('#camElev').value = Math.round(CAM.elev * 180 / Math.PI);
-  $('#camDist').value = CAM.dist;
-  $('#camElevV').textContent = $('#camElev').value + '°';
-  $('#camDistV').textContent = CAM.dist;
-}
-camPanel.addEventListener('input', () => {
-  CAM.elev = +$('#camElev').value * Math.PI / 180;
-  CAM.dist = +$('#camDist').value;
-  localStorage.setItem('lupus-cam-elev', $('#camElev').value);
-  localStorage.setItem('lupus-cam-dist', CAM.dist);
-  syncCam();
-});
-camPanel.addEventListener('keydown', (e) => e.stopPropagation());
+
 
 function renderTestBox(m) {
   testBox.style.display = m.solo ? '' : 'none';
   $('#btnCopy').style.display = m.solo ? 'none' : '';
   nextBtn.style.display = m.solo ? 'block' : 'none';
-  camPanel.style.display = m.solo ? 'flex' : 'none';
-  syncCam();
+
   if (!m.solo) return;
   const role = m.settings.testRole || 'random';
   const opts = [['random', 'Au hasard'], ...Object.entries(ROLES).filter(([, r]) => r.ready).map(([k, r]) => [k, r.name])];
@@ -263,7 +242,6 @@ function onState(m) {
     S.inHouse = me.inHouse;
     if (wasIn !== S.inHouse) sfx.click();
   }
-  if (village) S.players.forEach((p) => village.setLit(p.house, p.inHouse));
   if (prev !== m.phase) enterPhase(m.phase, prev);
   else if (m.phase.startsWith('reunion')) renderReunion();
 }
@@ -275,14 +253,13 @@ function enterPhase(ph, prev) {
   const me = S.byId.get(S.me);
   if (ph === 'pioche') {
     show('game');
-    init3D();
-    resetFigs();
+    init2D();
+    renderer.anim.clear();
     S.known = new Map();
     S.votes = new Map();
     S.killReadyAt = 0;
     const h = HOUSES[me.house];
-    S.pos = { x: h.door.x, z: h.door.z };
-    village.setOwners(S.players);
+    S.pos = { x: h.door.x, z: h.door.z + 10 };
     $('#mycard img').src = cardUrl(S.role);
     $('#mycard').style.display = 'block';
     const al = $('#allies');
@@ -291,7 +268,7 @@ function enterPhase(ph, prev) {
       al.textContent = 'Ta meute : ' + S.allies.map((id) => S.byId.get(id)?.name).join(', ');
     } else al.style.display = 'none';
     Cards.drawRole(S.role, ROLES[S.role].name, ROLES[S.role].power);
-    toast(`Ta maison a la porte de ta couleur.`, 6000);
+    toast(['Ta maison est celle en haut à gauche.', 'Ta maison est celle en haut à droite.', 'Ta maison est celle en bas à gauche.', 'Ta maison est celle en bas à droite.'][me.house], 6000);
   }
   if (ph !== 'pioche' && ph !== 'reunion-debat' && ph !== 'reunion-vote') Cards.flush();
   if (ph === 'jour') {
@@ -308,7 +285,6 @@ function enterPhase(ph, prev) {
   }
   if (ph === 'reunion-revel') {
     sfx.bell();
-    village.ring = 1;
     const x = S.extra;
     const sub = x.reason === 'corps' && x.by ? `${x.by} a trouvé un corps !` : x.reason === 'cloche' && x.by ? `${x.by} a sonné la cloche.` : REASONS[x.reason];
     Cards.phase('reunion', 'Réunion !', sub, 1300);
@@ -392,69 +368,47 @@ function showEnd() {
 }
 $('#btnAgain').onclick = () => net.toHost({ t: 'restart' });
 
-// ====================== 3D ======================
-let renderer, scene, camera, village, clock, myLight, lights = [];
-const figs = new Map(), corpses = new Map();
-const camPos = new THREE.Vector3(0, 40, 50), camLook = new THREE.Vector3();
-let pullT = 0, nightF = 0;
+// ====================== Affichage 2D ======================
+const canvas = document.createElement('canvas');
+canvas.id = 'scene';
+$('#view').appendChild(canvas);
+const renderer = new Renderer2D(canvas);
+let started = false, last = performance.now();
+renderer.load(); // on charge le village dès l'ouverture
 
-function init3D() {
-  if (renderer) return;
-  renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  $('#view').appendChild(renderer.domElement);
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(40, 1, 0.1, 300);
-  village = new Village(scene);
-  myLight = new THREE.PointLight('#ffc77a', 0, 10, 1.4);
-  scene.add(myLight);
-  for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#ffc77a', 0, 7, 1.6); scene.add(l); lights.push(l); }
-  resize();
-  addEventListener('resize', resize);
-  clock = new THREE.Clock();
-  renderer.setAnimationLoop(loop);
+function init2D() {
+  if (started) return;
+  started = true;
+  renderer.load().then(() => requestAnimationFrame(loop));
 }
-function resize() {
-  if (!renderer) return;
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-}
-
-function resetFigs() {
-  for (const f of figs.values()) scene.remove(f.root);
-  for (const f of corpses.values()) scene.remove(f.root);
-  figs.clear(); corpses.clear();
-  S.players.forEach((p, i) => {
-    const hr = host?.solo && S.showRoles && p.id !== S.me ? host.players.get(p.id)?.role : null;
-    const f = new Character(p.color, hr ? `${p.name} · ${ROLES[hr].name}` : p.name, 'villageois03', { xray: p.id === S.me });
-    scene.add(f.root);
-    figs.set(p.id, f);
-  });
-}
-
 function pull() { pullT = 2.4; }
 
-// Caméra : angle de plongée et distance (réglables en mode test).
-const CAM = {
-  elev: (+localStorage.getItem('lupus-cam-elev') || 50) * Math.PI / 180,
-  dist: +localStorage.getItem('lupus-cam-dist') || 15,
-};
-window.__cam = CAM;
-
-// Luminosité d'un personnage : pleine le jour, la nuit seulement près d'une lanterne.
-const lanterns = [];
-function lightAt(p, t) {
-  if (nightF < 0.01) return 1;
-  let b = 0.22;
-  for (const [x, z, r] of lanterns) {
-    const d = Math.hypot(p.x - x, p.z - z);
-    if (d < r) b += (1 - d / r) * 1.1;
-  }
-  return 1 + (Math.min(1, b) - 1) * nightF;
-}
+// ---------- Joystick tactile : il apparaît sous le doigt ----------
+const stick = { id: null, x0: 0, y0: 0, dx: 0, dy: 0 };
+const stickEl = document.createElement('div');
+stickEl.id = 'stick';
+stickEl.innerHTML = '<div id="knob"></div>';
+$('#game').appendChild(stickEl);
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+canvas.style.touchAction = 'none';
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || stick.id !== null) return;
+  document.body.classList.add('touch');
+  stick.id = e.pointerId; stick.x0 = e.clientX; stick.y0 = e.clientY; stick.dx = stick.dy = 0;
+  stickEl.style.left = e.clientX + 'px'; stickEl.style.top = e.clientY + 'px'; stickEl.style.display = 'block';
+  $('#knob').style.transform = '';
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== stick.id) return;
+  let dx = e.clientX - stick.x0, dy = e.clientY - stick.y0;
+  const d = Math.hypot(dx, dy), max = 50;
+  if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+  stick.dx = d > 8 ? dx / max : 0; stick.dy = d > 8 ? dy / max : 0;
+  $('#knob').style.transform = `translate(${dx}px, ${dy}px)`;
+});
+const endStick = (e) => { if (e.pointerId !== stick.id) return; stick.id = null; stick.dx = stick.dy = 0; stickEl.style.display = 'none'; };
+canvas.addEventListener('pointerup', endStick);
+canvas.addEventListener('pointercancel', endStick);
 
 // ====================== Commandes ======================
 const keys = new Set();
@@ -481,7 +435,7 @@ function currentActions() {
   if (S.inHouse) return [{ key: 'E', label: 'Sortir', run: () => net.toHost({ t: 'house' }) }];
   // loup : dévorer
   if (night && S.role === 'loup-garou') {
-    let best = null, bd = 2.2;
+    let best = null, bd = RANGE.kill;
     for (const p of S.players) {
       if (!p.alive || p.id === S.me || S.allies.includes(p.id) || p.inHouse) continue;
       const q = S.poses.get(p.id); if (!q) continue;
@@ -492,9 +446,9 @@ function currentActions() {
     if (best) acts.push({ key: 'E', label: left > 0 ? `Dévorer <span class="cd">${Math.ceil(left / 1000)} s</span>` : 'Dévorer', cls: 'wolf', disabled: left > 0, run: () => left <= 0 && net.toHost({ t: 'kill', target: best.id }) });
   }
   const h = HOUSES[me.house];
-  if (!acts.length && dist(S.pos, h.door) < 2.4) acts.push({ key: 'E', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
-  if (!acts.length && !night && dist(S.pos, BELL) < 2.6) acts.push({ key: 'E', label: 'Sonner la cloche', run: () => net.toHost({ t: 'bell' }) });
-  if (S.bodies.some((b) => dist(S.pos, b) < 2.8)) acts.push({ key: 'R', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
+  if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
+  if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', label: "Donner l'alerte au puits", run: () => net.toHost({ t: 'bell' }) });
+  if (S.bodies.some((b) => dist(S.pos, b) < RANGE.report)) acts.push({ key: 'R', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
   if (night && S.role === 'voyante' && !S.seenTonight) acts.push({ key: 'V', label: 'Sonder un joueur', run: () => openPicker('Quelle carte veux-tu découvrir ?', (id) => net.toHost({ t: 'see', target: id })) });
   if (night) acts.push({ key: 'L', label: S.lantern ? 'Éteindre la lanterne' : 'Allumer la lanterne', run: () => { S.lantern = !S.lantern; net.toHost({ t: 'lantern', on: S.lantern }); sfx.click(); } });
   return acts;
@@ -519,12 +473,13 @@ function renderActions() {
 }
 
 // ====================== Boucle ======================
-const tmp = new THREE.Vector3();
 let sendT = 0, hudT = 0;
 const PHASE_NAMES = { pioche: 'Distribution', jour: 'Jour', nuit: 'Nuit', 'reunion-revel': 'Réunion', 'reunion-debat': 'Débat', 'reunion-vote': 'Vote', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur', fin: 'Fin' };
+const smooth = new Map();
 
-function loop() {
-  const dt = Math.min(clock.getDelta(), 0.1), t = clock.elapsedTime;
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const t = now / 1000;
   const me = S.byId.get(S.me);
   const alive = me?.alive;
 
@@ -535,126 +490,74 @@ function loop() {
     if (keys.has('s') || keys.has('arrowdown')) dz += 1;
     if (keys.has('q') || keys.has('a') || keys.has('arrowleft')) dx -= 1;
     if (keys.has('d') || keys.has('arrowright')) dx += 1;
+    if (stick.id !== null) { dx += stick.dx; dz += stick.dy; }
   }
   const len = Math.hypot(dx, dz);
-  S.moving = len > 0;
-  if (len) {
-    const sp = (alive ? 5.4 : 7) * dt / len;
-    let nx = S.pos.x + dx * sp, nz = S.pos.z + dz * sp;
-    if (alive) [nx, nz] = collide(nx, nz);
-    else { nx = Math.max(BOARD.minX, Math.min(BOARD.maxX, nx)); nz = Math.max(BOARD.minZ, Math.min(BOARD.maxZ, nz)); }
-    S.pos.x = nx; S.pos.z = nz;
+  S.moving = len > 0.05;
+  if (S.moving) {
+    const sp = SPEED * (alive ? 1 : 1.25) * dt * Math.min(1, len) / len;
+    if (alive) [S.pos.x, S.pos.z] = step(S.pos.x, S.pos.z, dx * sp, dz * sp);
+    else { S.pos.x = Math.max(20, Math.min(1650, S.pos.x + dx * sp)); S.pos.z = Math.max(100, Math.min(900, S.pos.z + dz * sp)); }
     S.f = dirFrom(dx, dz);
   }
   sendT -= dt;
   if (sendT <= 0 && S.me && S.phase !== 'lobby') {
     sendT = 0.1;
-    net.toHost({ t: 'mv', x: S.pos.x, z: S.pos.z, f: S.f, m: S.moving ? 1 : 0 });
+    net.toHost({ t: 'mv', x: Math.round(S.pos.x), z: Math.round(S.pos.z), f: S.f, m: S.moving ? 1 : 0 });
   }
 
-  // jour / nuit
-  const nightTarget = S.phase === 'nuit' ? 1 : 0;
-  nightF += (nightTarget - nightF) * Math.min(1, dt * 0.9);
-  village.setNight(nightF);
-  village.update(dt, t);
+  // jour / nuit, recul de la caméra aux changements de phase
+  nightF += ((S.phase === 'nuit' ? 1 : 0) - nightF) * Math.min(1, dt * 0.9);
+  pullT = Math.max(0, pullT - dt);
+  const pk = pullT > 0 ? Math.sin(Math.min(1, pullT / 2.4) * Math.PI) : 0;
   const night = nightF > 0.5;
-
-  // lanternes allumées (pour éclairer les personnages)
-  lanterns.length = 0;
-  for (const p of S.players) {
-    const f = figs.get(p.id); if (!f || !p.alive) continue;
-    const q = S.poses.get(p.id);
-    const isMe = p.id === S.me;
-    if (isMe ? (S.lantern && !S.inHouse) : (q && q.lan && !q.inH)) {
-      lanterns.push([f.root.position.x, f.root.position.z, isMe ? (S.role === 'petite-fille' ? 12 : 7.5) : 4.5]);
-    }
-  }
 
   // personnages
   const meDead = me && !me.alive;
-  let li = 0;
-  const others = [];
-  for (const p of S.players) {
-    const f = figs.get(p.id); if (!f) continue;
+  const walkers = [];
+  S.players.forEach((p, i) => {
     const isMe = p.id === S.me;
-    const q = S.poses.get(p.id) || { x: S.pos.x, z: S.pos.z, f: 1, m: 0, lan: 1, inH: 0 };
-    if (isMe) { f.root.position.x = S.pos.x; f.root.position.z = S.pos.z; }
-    else {
-      f.root.position.x += (q.x - f.root.position.x) * Math.min(1, dt * 12);
-      f.root.position.z += (q.z - f.root.position.z) * Math.min(1, dt * 12);
-    }
+    const q = S.poses.get(p.id) || { x: S.pos.x, z: S.pos.z, f: 0, m: 0, lan: 1, inH: 0 };
+    let sm = smooth.get(p.id);
+    if (!sm) { sm = { x: q.x, z: q.z }; smooth.set(p.id, sm); }
+    if (isMe) { sm.x = S.pos.x; sm.z = S.pos.z; }
+    else { sm.x += (q.x - sm.x) * Math.min(1, dt * 12); sm.z += (q.z - sm.z) * Math.min(1, dt * 12); }
     const inH = isMe ? S.inHouse : !!q.inH;
     const ghost = !p.alive;
-    f.root.visible = !inH && (!ghost || meDead);
-    if (ghost) f.setGhost(true);
-    const lan = night && !ghost && (isMe ? S.lantern : !!q.lan);
-    if (f.lanternOn !== lan) f.setLantern(lan);
+    if (inH || (ghost && !meDead)) return;
+    const moving = isMe ? S.moving : !!q.m;
+    renderer.tick(p.id, moving, dt);
     const ally = S.role === 'loup-garou' && S.allies.includes(p.id);
-    f.label.visible = !ghost && (!night || ally || isMe) && f.root.visible;
-    f.ring.visible = !night && !ghost;
-    f.brightness = lightAt(f.root.position, t);
-    f.animate(dt, t, isMe ? S.moving : !!q.m, isMe ? S.f : q.f, CAM.elev);
-    if (lan && f.root.visible && !isMe) others.push([dist(S.pos, f.root.position), f]);
-  }
-  // corps
-  const bodyIds = new Set(S.bodies.map((b) => b.id));
-  for (const [id, c] of corpses) if (!bodyIds.has(id)) { scene.remove(c.root); corpses.delete(id); }
-  for (const b of S.bodies) {
-    if (corpses.has(b.id)) continue;
-    const p = S.byId.get(b.id);
-    const c = new Character(p?.color || '#ccc', p?.name || '');
-    c.setDead(true);
-    c.root.position.set(b.x, 0, b.z);
-    c.f = b.f || 1;
-    c.label.visible = false;
-    c.ring.visible = false;
-    scene.add(c.root);
-    corpses.set(b.id, c);
-  }
-  for (const c of corpses.values()) { c.brightness = lightAt(c.root.position, t); c.animate(dt, t, 0, c.f, CAM.elev); }
-
-  // lumières des lanternes
-  const myFig = figs.get(S.me);
-  if (myFig && night && S.lantern && alive && !S.inHouse) {
-    myFig.lanternWorld(tmp);
-    myLight.position.copy(tmp);
-    const big = S.role === 'petite-fille';
-    myLight.distance = big ? 17 : 10;
-    myLight.intensity = (big ? 26 : 16) * nightF * (0.92 + Math.sin(t * 17) * 0.05);
-  } else myLight.intensity = 0;
-  others.sort((a, b) => a[0] - b[0]);
-  lights.forEach((l, i) => {
-    const o = others[i];
-    if (o && o[0] < 22) { o[1].lanternWorld(l.position); l.intensity = 7 * nightF; } else l.intensity = 0;
+    const hr = host?.solo && S.showRoles && !isMe ? host.players.get(p.id)?.role : null;
+    walkers.push({
+      id: p.id, x: sm.x, z: sm.z, dir: isMe ? S.f : (q.f ?? 0), skin: renderer.skinId(p.skin ?? i), ghost,
+      lantern: night && !ghost, lanternLit: isMe ? S.lantern : !!q.lan,
+      color: p.color,
+      label: (!night || isMe || ally || ghost) ? (hr ? `${p.name} · ${ROLES[hr].name}` : p.name) : null,
+      labelColor: ally && night ? '#e79bb4' : null,
+    });
   });
-
-  // caméra
-  const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 1 } : S.pos;
-  pullT = Math.max(0, pullT - dt);
-  const pk = pullT > 0 ? Math.sin(Math.min(1, pullT / 2.4) * Math.PI) : 0;
-  const D = S.phase.startsWith('reunion') ? CAM.dist + 4 : CAM.dist;
-  const near = [focus.x, Math.sin(CAM.elev) * D, focus.z + Math.cos(CAM.elev) * D];
-  const far = [0, 40, 40];
-  const want = new THREE.Vector3(near[0] + (far[0] - near[0]) * pk, near[1] + (far[1] - near[1]) * pk, near[2] + (far[2] - near[2]) * pk);
-  const lookW = new THREE.Vector3(focus.x * (1 - pk), 1.2, (focus.z - 0.5) * (1 - pk) - 2 * pk);
-  camPos.lerp(want, Math.min(1, dt * 3));
-  camLook.lerp(lookW, Math.min(1, dt * 3.5));
-  camera.position.copy(camPos);
-  camera.lookAt(camLook);
+  const bodies = S.bodies.map((b) => { const i = S.players.findIndex((p) => p.id === b.id); return { x: b.x, z: b.z, skin: renderer.skinId(S.players[i]?.skin ?? i) }; });
+  const litHouses = new Set(S.players.filter((p) => p.inHouse).map((p) => p.house));
+  const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
+  renderer.draw({
+    walkers, bodies, nightF, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead,
+    lightR: S.role === 'petite-fille' ? 380 : 260,
+  });
 
   // interface
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.2;
     const left = Math.max(0, S.endsAt - performance.now());
-    const s = Math.ceil(left / 1000);
-    $('#timer').textContent = S.endsAt && S.phase !== 'fin' ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
+    const sec = Math.ceil(left / 1000);
+    $('#timer').textContent = S.endsAt && S.phase !== 'fin' ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '';
     $('#phaseName').textContent = PHASE_NAMES[S.phase] || '';
     $('#dayNum').textContent = S.day ? `Jour ${S.day}` : '';
     $('#inside').classList.toggle('show', S.inHouse && (S.phase === 'jour' || S.phase === 'nuit'));
     renderActions();
   }
-  if (!NORENDER) renderer.render(scene, camera);
+  requestAnimationFrame(loop);
 }
 
 $('#btnExit').onclick = () => net.toHost({ t: 'house' });
