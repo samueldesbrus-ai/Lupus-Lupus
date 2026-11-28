@@ -162,7 +162,8 @@ export class Renderer2D {
 
   resize() {
     // Plafond de pixels : un écran Retina de portable ferait sinon 6 fois plus de travail qu'un téléphone.
-    const MAXPX = (this.low ? 1.2e6 : 2.4e6) * this.q;
+    // Pleine définition jusqu'à ~6,5 Mpx (plein écran d'un MacBook) ; la qualité adaptative redescend si besoin.
+    const MAXPX = (this.low ? 1.2e6 : 6.5e6) * this.q;
     this.W = innerWidth; this.H = innerHeight;
     let dpr = Math.min(devicePixelRatio || 1, 2);
     if (this.W * this.H * dpr * dpr > MAXPX) dpr = Math.sqrt(MAXPX / (this.W * this.H));
@@ -177,7 +178,7 @@ export class Renderer2D {
   adapt(frameMs) {
     const p = this.perf;
     p.ema += (frameMs - p.ema) * 0.1;
-    if (p.ema > 26 && this.q > 0.45) { if (++p.slow > 45) { this.q *= 0.8; p.slow = 0; this.resize(); } } else p.slow = 0;
+    if (p.ema > 26 && this.q > 0.2) { if (++p.slow > 45) { this.q *= 0.8; p.slow = 0; this.resize(); } } else p.slow = 0;
     if (p.ema < 19 && this.q < 1) { if (++p.fast > 240) { this.q = Math.min(1, this.q * 1.15); p.fast = 0; this.resize(); } } else p.fast = 0;
   }
 
@@ -294,7 +295,7 @@ export class Renderer2D {
     const A = v.amb, n = A.n, t = v.t, dt = v.dt;
     const W = cv.width, H = cv.height;
     // ---------- caméra
-    const normal = (this.W < this.H ? Math.max(this.W / 560, this.H / 980) : Math.max(this.W / 1100, this.H / 650)) * this.dpr;
+    const normal = (this.W < this.H ? Math.max(this.W / 560, this.H / 980) : Math.max(this.W / 1400, this.H / 820)) * this.dpr;
     const far = Math.max(W / 2000, H / 1400);
     const scale = normal + (far - normal) * v.pull;
     const vw = W / scale, vh = H / scale;

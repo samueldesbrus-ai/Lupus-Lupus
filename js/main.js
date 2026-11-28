@@ -584,7 +584,7 @@ function loop(now) {
     if ($('#fps').classList.contains('show')) $('#fps').textContent = `${fpsV} img/s · dessin ${(renderer.drawMs || 0).toFixed(1)} ms\n${renderer.cv.width}×${renderer.cv.height} · qualité ${Math.round(renderer.q * 100)} %${renderer.low ? ' · allégé' : ''}`;
     // trop lent même en qualité réduite : on passe en graphismes allégés
     if (S.phase === 'jour' || S.phase === 'nuit') {
-      if (fpsV < 24 && renderer.q < 0.5 && !renderer.low) { renderer.setLow(true); $('#gfxLow').checked = true; toast('Graphismes allégés activés pour plus de fluidité.', 3500); }
+      if (fpsV < 24 && renderer.q < 0.3 && !renderer.low) { renderer.setLow(true); $('#gfxLow').checked = true; toast('Graphismes allégés activés pour plus de fluidité.', 3500); }
     }
   }
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
