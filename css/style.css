@@ -328,3 +328,32 @@ body.touch #actions .btn { font-size: 17px; padding: 12px 16px; }
 .btnSound[data-mode="2"] .w1, .btnSound[data-mode="2"] .w2 { display: none; }
 .btnSound[data-mode="2"] .x { display: inline; }
 .btnSound.text { margin-top: 10px; }
+
+/* choix du villageois */
+#skinPick { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.skin { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 3px; border: 3px solid transparent; border-radius: 14px; background: rgba(255, 246, 228, 0.6); cursor: pointer; font: 600 12px Fredoka, sans-serif; color: var(--ink); transition: transform 0.12s; }
+.skin:hover:not([disabled]) { transform: translateY(-3px) rotate(-2deg); }
+.skin .pt { --k: 0.64; width: 52px; height: 52px; border-radius: 50%; border: 3px solid var(--ink); background-color: #f2dfbd; background-repeat: no-repeat;
+  background-size: calc(768px * var(--k)) calc(1536px * var(--k)); background-position: calc(-56px * var(--k)) calc(-16px * var(--k)); }
+.skin .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skin.me { border-color: var(--ambre); background: #fff1cf; box-shadow: 0 0 0 3px rgba(255, 191, 98, 0.45); }
+.skin.me::after { content: 'toi'; position: absolute; top: -8px; right: -4px; background: var(--wine); color: #fff; font-size: 11px; padding: 0 6px; border-radius: 8px; }
+.skin.taken { cursor: not-allowed; filter: grayscale(1); opacity: 0.45; }
+.pseudo { gap: 8px; margin-bottom: 8px; }
+.pseudo input { flex: 1; }
+
+
+/* discussion */
+#chatBar { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 45; display: none; gap: 6px; width: min(92vw, 520px); }
+#chatBar.show { display: flex; }
+#chatBar input { flex: 1; border: 3px solid var(--ink); border-radius: 12px; padding: 8px 12px; font: 500 16px Fredoka, sans-serif; background: var(--paper2); }
+#btnChat { position: fixed; right: 12px; bottom: 14px; z-index: 44; display: none; font-size: 20px; padding: 6px 12px; }
+body.ingame #btnChat { display: block; }
+#rChat { position: relative; margin: 0 auto 6px; width: min(94vw, 760px); }
+#rChatLog { max-height: 22vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; background: rgba(23, 27, 56, 0.55); border-radius: 12px; color: #fff6e4; font-size: 14px; }
+#rChatLog:empty { display: none; }
+#rChatLog b { color: var(--ambre); }
+#rChatLog .dead { opacity: 0.6; font-style: italic; }
+
+#lobbyName { text-transform: none; letter-spacing: normal; font-size: 16px; text-align: left; padding: 8px 12px; min-width: 0; }
+.pseudo .btn { white-space: nowrap; }

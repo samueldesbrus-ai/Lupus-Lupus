@@ -16,7 +16,7 @@
       <div class="panel">
         <h1>Lupus Lupus</h1>
         <p class="tag">Un loup-garou où l'on joue les personnages : le jour on travaille, la nuit on survit.</p>
-        <label>Ton prénom
+        <label>Ton pseudo (affiché au-dessus de ta tête)
           <input id="name" maxlength="16" placeholder="Ex. Samuel" autocomplete="off">
         </label>
         <button id="btnCreate" class="btn big">Créer une partie</button>
@@ -38,6 +38,9 @@
       <div class="panel">
         <div class="codebox">Code de la salle <b id="lobbyCode">----</b></div>
         <button id="btnCopy" class="btn small ghost">Copier le lien d'invitation</button>
+        <h2>Ton villageois</h2>
+        <div id="skinPick"></div>
+        <div class="row pseudo"><input id="lobbyName" maxlength="16" autocomplete="off" aria-label="Ton pseudo"><button id="btnRename" class="btn small">Changer de pseudo</button></div>
         <h2>Joueurs <span id="lobbyCount"></span></h2>
         <ul id="lobbyPlayers"></ul>
         <p class="hint" id="lobbyHint"></p>
@@ -57,6 +60,8 @@
           <span><kbd>R</kbd> signaler un corps</span>
           <span><kbd>L</kbd> lanterne (la nuit)</span>
           <span><kbd>V</kbd> sonder un joueur (voyante)</span>
+          <span><kbd>B</kbd> bousculer un voisin (la nuit, sa lanterne s'éteint)</span>
+          <span><kbd>Entrée</kbd> parler (seuls les voisins t'entendent, tout le monde au conseil)</span>
         </div>
       </div>
     </div>
@@ -86,6 +91,7 @@
       <img class="r-bg" src="assets/interieurs/halle.webp" alt="">
       <div class="r-head"><img id="rIcon" alt=""><div><div id="rTitle">Conseil du village</div><div id="rStage"></div></div><div id="rTimer"></div></div>
       <div id="rTable"><div class="r-wood"></div><div id="rSeats"></div></div>
+      <div id="rChat"><div id="rChatLog"></div></div>
       <div class="r-foot"><button id="btnSkip" class="btn small ghost">S'abstenir</button><button id="btnConfirm" class="btn">Confirmer le vote</button></div>
     </aside>
     <div id="picker" class="modal">
@@ -106,6 +112,8 @@
   </section>
 
   <div id="fps"></div>
+  <form id="chatBar" autocomplete="off"><input id="chatIn" maxlength="90" placeholder="Parler (Entrée pour envoyer)…"><button class="btn small" type="submit">Dire</button></form>
+  <button id="btnChat" class="btn small" type="button" title="Parler">💬</button>
   <div id="tableau"><div class="tb-card"><img alt=""><div class="tb-text"><div class="tb-title"></div><div class="tb-sub"></div></div></div></div>
   <div id="cardstage"></div>
   <div id="cardzoom" class="modal"><img alt=""><p></p></div>

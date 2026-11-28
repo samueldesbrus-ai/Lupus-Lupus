@@ -46,6 +46,17 @@ export class Host {
       case 'restart': if (from === this.net.id && this.phase === 'fin') this.toLobby(); return;
       case 'addbot': if (from === this.net.id && this.phase === 'lobby') this.addBot(); return;
       case 'rmbot': if (from === this.net.id && this.phase === 'lobby') this.removeBot(); return;
+      case 'skin': {   // choix du villageois dans le salon
+        const p = this.players.get(from), k = m.skin | 0;
+        if (!p || this.phase !== 'lobby' || k < 0 || k > 11) return;
+        if ([...this.players.values()].some((q) => q !== p && q.skin === k)) return;
+        p.skin = k; this.sendLobby(); return;
+      }
+      case 'rename': {
+        const p = this.players.get(from);
+        if (p && this.phase === 'lobby' && m.name) { p.name = String(m.name).slice(0, 16); this.sendLobby(); }
+        return;
+      }
       case 'skip': if (from === this.net.id && this.solo && this.endsAt) this.endsAt = Date.now(); return;
     }
     if (!p) return;
@@ -63,6 +74,7 @@ export class Host {
       case 'vote': return this.vote(p, m.target);
       case 'shoot': return this.shoot(p, this.players.get(m.target));
       case 'shove': return this.shove(p, this.players.get(m.target));
+      case 'chat': return this.chat(p, m.text);
     }
   }
 
@@ -75,7 +87,7 @@ export class Host {
     if (this.players.size >= 12) { this.net.toOne(id, { t: 'refused', why: 'La salle est pleine (12 joueurs).' }); return; }
     const used = new Set([...this.players.values()].map((p) => p.color));
     const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
-    this.players.set(id, { id, name: (name || 'Anonyme').slice(0, 16), color, x: 0, z: 0, f: 0, m: 0, lantern: true });
+    this.players.set(id, { id, name: (name || 'Anonyme').slice(0, 16), color, x: 0, z: 0, f: 0, m: 0, lantern: true, skin: this.freeSkin() });
     this.order.push(id);
     this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
     this.sendLobby();
@@ -97,10 +109,18 @@ export class Host {
     }
   }
 
+  // Premier villageois libre (12 personnages, un par joueur)
+  freeSkin(pref) {
+    const taken = new Set([...this.players.values()].map((p) => p.skin));
+    if (pref !== undefined && !taken.has(pref)) return pref;
+    for (let i = 0; i < 12; i++) if (!taken.has(i)) return i;
+    return 0;
+  }
+
   sendLobby() {
     this.net.toAll({
       t: 'lobby', code: this.net.code, host: this.net.id, settings: this.settings, solo: this.solo,
-      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot }; }),
+      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot, skin: p.skin }; }),
     });
   }
 
@@ -108,10 +128,11 @@ export class Host {
   addBot() {
     if (this.players.size >= 12) return;
     const used = new Set([...this.players.values()].map((p) => p.name));
-    let name = BOT_NAMES[this.order.length % BOT_NAMES.length];
+    const skin = this.freeSkin();
+    let name = BOT_NAMES[skin];
     if (used.has(name)) name = BOT_NAMES.find((n) => !used.has(n)) || `Bot ${this.botSeq + 1}`;
     const id = `bot-${++this.botSeq}`;
-    this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 0, m: 0, lantern: true, bot: true });
+    this.players.set(id, { id, name, color: '#ccc', x: 0, z: 0, f: 0, m: 0, lantern: true, bot: true, skin });
     this.order.push(id);
     const used2 = new Set([...this.players.values()].filter((p) => p.id !== id).map((p) => p.color));
     this.players.get(id).color = COLORS.find((c) => !used2.has(c)) || COLORS[0];
@@ -225,7 +246,7 @@ export class Host {
       Object.assign(p, { role: deck[i], alive: true, inHouse: false, house: spots[i], lastKill: 0, lantern: true, bellUsed: false, seenTonight: false, m: 0 });
       const h = HOUSES[p.house];
       p.x = h.door.x + ((i % 3) - 1) * 40; p.z = h.door.z + 10;
-      p.skin = this.order.indexOf(id);
+      if (p.skin === undefined) p.skin = this.freeSkin();
     });
     this.day = 1;
     this.bodies = []; this.pending = []; this.votes.clear();
@@ -302,6 +323,42 @@ export class Host {
       p.inHouse = true;
     } else return;
     this.sendState();
+  }
+
+  // Discussion : au village, seuls les voisins entendent ; au conseil, tout le monde ; les morts entre eux.
+  chat(p, text) {
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 90);
+    if (!text) return;
+    const now = Date.now();
+    if (now - (p.lastChat || 0) < 600) return;
+    p.lastChat = now;
+    const open = this.phase === 'lobby' || this.phase === 'pioche' || this.phase === 'fin' || this.phase.startsWith('reunion') || this.phase === 'chasseur';
+    const msg = { t: 'chat', from: p.id, name: p.name, text, dead: !p.alive, open };
+    for (const q of this.players.values()) {
+      if (q.bot) continue;
+      if (!p.alive && q.alive && this.phase !== 'fin') continue;
+      if (!open && p.alive && q.alive && q !== p) {
+        if (p.inHouse !== q.inHouse || (p.inHouse && p.house !== q.house)) continue;
+        if (!p.inHouse && dist(p, q) > 480) continue;
+      }
+      this.net.toOne(q.id, msg);
+    }
+  }
+
+  // Les bots donnent leur avis au conseil (mode test)
+  botsTalk() {
+    const alive = [...this.players.values()].filter((p) => p.alive);
+    const LINES = ['Je n\'ai rien vu de bizarre…', 'J\'étais au puits toute la journée.', 'Moi je trouve {x} un peu trop calme.', '{x}, tu étais où cette nuit ?',
+      'Je vote {x}, c\'est louche.', 'On n\'a aucune preuve, attention.', 'J\'ai entendu un cri près de la rivière.', 'Ce n\'est pas moi, je le jure !', '{x} rôdait près des maisons hier soir.'];
+    for (const b of alive.filter((p) => p.bot)) {
+      if (Math.random() < 0.4) continue;
+      setTimeout(() => {
+        if (!this.phase.startsWith('reunion') || !b.alive) return;
+        const other = pick(alive.filter((q) => q !== b));
+        this.chat(b, pick(LINES).replace('{x}', other ? other.name : 'quelqu\'un'));
+        b.lastChat = 0;
+      }, 1500 + Math.random() * (this.settings.durations.debat * 800));
+    }
   }
 
   // Bousculer : repousse l'autre ; la nuit, sa lanterne s'éteint.
@@ -388,6 +445,7 @@ export class Host {
       return this.setPhase('chasseur', 20, { hunter: h, hunterName: this.players.get(h).name });
     }
     this.setPhase('reunion-debat', this.settings.durations.debat, this.reunionInfo);
+    if (this.solo) this.botsTalk();
   }
 
   vote(p, target) {

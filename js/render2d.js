@@ -739,6 +739,31 @@ export class Renderer2D {
       ctx.fillStyle = '#171b38'; ctx.fillText(w.label, w.x, y);
     }
 
+    // ---------- bulles de discussion (6 s)
+    if (v.bubbles) {
+      ctx.font = '500 15px Fredoka, sans-serif';
+      for (const w of v.walkers) {
+        const b = v.bubbles.get(w.id);
+        if (!b) continue;
+        const age = (performance.now() - b.t) / 1000;
+        if (age > 6) { v.bubbles.delete(w.id); continue; }
+        if (w.id !== v.myId && this.hidden(w)) continue;
+        const words = b.text.split(' '); const lines = []; let cur = '';
+        for (const wd of words) { const tr = cur ? cur + ' ' + wd : wd; if (ctx.measureText(tr).width > 200 && cur) { lines.push(cur); cur = wd; } else cur = tr; }
+        lines.push(cur);
+        const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 20, bh = lines.length * 18 + 10;
+        const wolf = this.wolfFx.get(w.id)?.on;
+        const by = w.z - (wolf ? 200 : PIVOT_Y * K) - 30 - bh;
+        ctx.globalAlpha = Math.min(1, (6 - age) * 2);
+        ctx.fillStyle = 'rgba(255, 246, 228, 0.96)'; ctx.strokeStyle = '#171b38'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.roundRect(w.x - bw / 2, by, bw, bh, 10); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(w.x - 7, by + bh - 1); ctx.lineTo(w.x, by + bh + 8); ctx.lineTo(w.x + 7, by + bh - 1); ctx.fill();
+        ctx.fillStyle = '#171b38';
+        lines.forEach((l, i) => ctx.fillText(l, w.x, by + 19 + i * 18));
+        ctx.globalAlpha = 1;
+      }
+    }
+
     // ---------- boussole vers sa maison
     if (v.compass && v.homeIdx !== undefined && this.icoDoor) {
       const h = HOUSES[v.homeIdx].door;

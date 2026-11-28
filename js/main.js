@@ -12,12 +12,14 @@ const $ = (s) => document.querySelector(s);
 const net = new Net();
 let host = null;
 
+const VILLAGERS = [['01-Basile', 'Basile'], ['02-Alma', 'Alma'], ['03-Idris', 'Idris'], ['04-Jeanne', 'Jeanne'], ['05-Milo', 'Milo'], ['06-Naya', 'Naya'],
+  ['07-Eloi', 'Éloi'], ['08-Rosa', 'Rosa'], ['09-Sacha', 'Sacha'], ['10-Ines', 'Inès'], ['11-Abel', 'Abel'], ['12-Maelle', 'Maëlle']].map(([id, name]) => ({ id, name }));
 const S = {
   me: null, hostId: null, role: null, allies: [], phase: 'home', players: [], byId: new Map(),
   endsAt: 0, day: 0, bodies: [], extra: {}, votes: new Map(), known: new Map(),
   killReadyAt: 0, seenTonight: false, lantern: true, inHouse: false,
   pos: { x: 0, z: 0 }, f: 0, moving: false, poses: new Map(), settings: null, lobbyPlayers: [],
-  hour: 6.6, reunionHour: 9, sel: null, lunge: null,
+  hour: 6.6, reunionHour: 9, sel: null, lunge: null, bubbles: new Map(),
 };
 window.__S = S; // debug
 window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; } };
@@ -26,6 +28,7 @@ let pullT = 0;
 // ====================== Écrans ======================
 function show(id) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+  document.body.classList.toggle('ingame', id === 'game');
 }
 let toastT = 0;
 function toast(text, ms = 3200) {
@@ -132,6 +135,8 @@ $('#btnJoin').onclick = async () => {
     $('#homeMsg').textContent = 'Salle introuvable. Vérifie le code.';
   }
 };
+$('#btnRename').onclick = () => { const n = $('#lobbyName').value.trim(); if (n) { net.toHost({ t: 'rename', name: n }); try { localStorage.setItem('lupus-name', n); } catch {} } };
+$('#lobbyName').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnRename').click(); });
 $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnJoin').click(); });
 
 // ====================== Salon ======================
@@ -147,6 +152,17 @@ function renderLobby(m) {
   $('#lobbyCode').textContent = m.code;
   renderTestBox(m);
   $('#lobbyCount').textContent = `(${m.players.length}/12)`;
+  // choix du villageois : les têtes libres sont cliquables, celles déjà prises sont grisées
+  const mine = m.players.find((p) => p.id === S.me);
+  const takenBy = new Map(m.players.map((p) => [p.skin, p]));
+  $('#skinPick').innerHTML = VILLAGERS.map((v, i) => {
+    const t = takenBy.get(i), me = t && t.id === S.me;
+    const name = v.name;
+    return `<button class="skin ${me ? 'me' : t ? 'taken' : ''}" data-i="${i}" ${t && !me ? 'disabled' : ''} title="${esc(t ? (me ? 'Toi' : `Pris par ${t.name}`) : name)}">
+      <span class="pt" style="background-image:url('${BASE}assets/sprites/${v.id}/repos.webp')"></span><span class="nm">${esc(t && !me ? t.name : name)}</span></button>`;
+  }).join('');
+  $('#skinPick').querySelectorAll('.skin:not([disabled])').forEach((b) => { b.onclick = () => { net.toHost({ t: 'skin', skin: +b.dataset.i }); sfx.click(); }; });
+  if (mine && document.activeElement !== $('#lobbyName')) $('#lobbyName').value = mine.name;
   $('#lobbyPlayers').innerHTML = m.players.map((p) =>
     `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}</li>`).join('');
   const n = m.players.length;
@@ -248,6 +264,17 @@ function onMsg(m) {
       Cards.reveal(m.role, m.name, m.cause === 'chasseur' ? 'Touché(e) par la flèche du chasseur.' : 'A quitté le village.', 2800);
       return;
     case 'toast': toast(m.text); return;
+    case 'chat': {
+      S.bubbles.set(m.from, { text: m.text, t: performance.now() });
+      const log = $('#rChatLog');
+      const d = document.createElement('div');
+      if (m.dead) d.className = 'dead';
+      d.innerHTML = `<b>${esc(m.name)}</b> ${esc(m.text)}`;
+      log.appendChild(d); while (log.children.length > 60) log.firstChild.remove();
+      log.scrollTop = log.scrollHeight;
+      if (m.from !== S.me) sfx.click();
+      return;
+    }
   }
 }
 
@@ -277,6 +304,7 @@ function enterPhase(ph, prev) {
   const me = S.byId.get(S.me);
   if (ph === 'pioche') {
     show('game');
+    $('#rChatLog').innerHTML = '';
     init2D();
     renderer.anim.clear();
     S.known = new Map();
@@ -300,6 +328,7 @@ function enterPhase(ph, prev) {
   if (ph === 'jour') {
     pull();
     sfx.rooster();
+    if (prev === 'pioche') Cards.clear();
     if (prev === 'pioche') tableau('prairie', 'Premier jour', 'Le soleil se lève sur le village. Parmi vous, des loups…');
     else tableau('place-jour', 'Le jour se lève', `Jour ${S.day} : au travail, et ouvrez l'œil.`);
   }
@@ -514,7 +543,18 @@ $('#gfxLow').onchange = () => { renderer.setLow($('#gfxLow').checked); try { loc
 if (new URLSearchParams(location.search).has('fps')) $('#fps').classList.add('show');
 let fpsN = 0, fpsT = 0, fpsV = 0;
 
+function openChat() { if (!S.me || S.phase === 'home') return; $('#chatBar').classList.add('show'); $('#chatIn').focus(); }
+$('#btnChat').onclick = () => ($('#chatBar').classList.contains('show') ? $('#chatBar').classList.remove('show') : openChat());
+$('#chatBar').onsubmit = (e) => {
+  e.preventDefault();
+  const v = $('#chatIn').value.trim();
+  if (v) net.toHost({ t: 'chat', text: v });
+  $('#chatIn').value = ''; $('#chatBar').classList.remove('show'); $('#chatIn').blur();
+};
+$('#chatIn').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#chatBar').classList.remove('show'); $('#chatIn').blur(); } });
+
 addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.tagName !== 'INPUT' && S.phase && S.phase !== 'home' && S.phase !== 'lobby') { openChat(); e.preventDefault(); return; }
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.key.toLowerCase());
   if (e.key.toLowerCase() === 'f') $('#fps').classList.toggle('show');
@@ -709,7 +749,7 @@ function loop(now) {
   const litHouses = new Set(S.players.filter((p) => p.inHouse).map((p) => p.house));
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
   if (!NORENDER) renderer.draw({
-    walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead,
+    walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead, bubbles: S.bubbles,
     lightR: S.role === 'petite-fille' ? 400 : 290,
     homeIdx: me?.house, compass: me?.alive && !S.inHouse && (S.phase === 'pioche' || (S.phase === 'nuit') || (S.phase === 'jour' && S.hour > 17.8)),
   });
