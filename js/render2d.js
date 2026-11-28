@@ -17,6 +17,17 @@ const MOON = { x: MAP.w * 0.56, z: -650 };       // la lune, fixe dans le ciel a
 const PLACE_Z = CARTE.place.z;
 
 const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + src; });
+// Image décodée une fois pour toutes (ImageBitmap) : le navigateur ne la redécode plus à chaque image.
+async function toBitmap(img, sx = 0, sy = 0, sw = img && img.width, sh = img && img.height) {
+  if (!img) return null;
+  try { if (self.createImageBitmap) return await createImageBitmap(img, sx, sy, sw, sh); } catch { /* repli ci-dessous */ }
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  return c;
+}
+const loadBmp = (src) => load(src).then((i) => toBitmap(i));
+// Planche découpée en 8 bandes (une par direction) : seule la bande utilisée occupe la carte graphique.
+const loadRows = (src) => load(src).then((i) => i ? Promise.all(Array.from({ length: 8 }, (_, r) => toBitmap(i, 0, r * CELL, i.width, CELL))) : null);
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -94,26 +105,26 @@ export class Renderer2D {
       for (let ty = 0; ty * 800 < MAP.h; ty++) for (let tx = 0; tx * 800 < MAP.w; tx++) {
         const t = { x: tx * 800, y: ty * 800 };
         this.tiles.push(t);
-        jobs.push(load(`assets/monde/sol-jour-${tx}-${ty}.webp`).then((i) => { t.day = i; }));
-        jobs.push(load(`assets/monde/sol-nuit-${tx}-${ty}.webp`).then((i) => { t.night = i; }));
+        jobs.push(loadBmp(`assets/monde/sol-jour-${tx}-${ty}.webp`).then((i) => { t.day = i; }));
+        jobs.push(loadBmp(`assets/monde/sol-nuit-${tx}-${ty}.webp`).then((i) => { t.night = i; }));
       }
       // éléments découpés
       const kinds = new Set([...CARTE.buildings.map((b) => b.kind), ...CARTE.props.map((p) => p.kind), 'pont']);
       this.img = {};
       for (const k of kinds) {
         const o = (this.img[k] = {});
-        jobs.push(load(`assets/monde/${k}-jour.webp`).then((i) => { o.day = i; }));
-        jobs.push(load(`assets/monde/${k}-nuit.webp`).then((i) => { o.night = i; }));
-        if (meta[k]?.wins?.length) jobs.push(load(`assets/monde/${k}-vitres.webp`).then((i) => { o.glass = i; }));
+        jobs.push(loadBmp(`assets/monde/${k}-jour.webp`).then((i) => { o.day = i; }));
+        jobs.push(loadBmp(`assets/monde/${k}-nuit.webp`).then((i) => { o.night = i; }));
+        if (meta[k]?.wins?.length) jobs.push(loadBmp(`assets/monde/${k}-vitres.webp`).then((i) => { o.glass = i; }));
       }
       this.sheets = {};
       for (const v of villagers) {
         const o = (this.sheets[v.id] = {});
-        jobs.push(load(`assets/sprites/${v.id}/repos.webp`).then((i) => { o.repos = i; }));
-        jobs.push(load(`assets/sprites/${v.id}/marche.webp`).then((i) => { o.marche = i; }));
+        jobs.push(loadRows(`assets/sprites/${v.id}/repos.webp`).then((i) => { o.repos = i; }));
+        jobs.push(loadRows(`assets/sprites/${v.id}/marche.webp`).then((i) => { o.marche = i; }));
       }
-      jobs.push(load('assets/ui/loup-debout.webp').then((i) => { this.wolfStand = i; }));
-      jobs.push(load('assets/ui/loup-quatre.webp').then((i) => { this.wolfRun = i; }));
+      jobs.push(loadBmp('assets/ui/loup-debout.webp').then((i) => { this.wolfStand = i; }));
+      jobs.push(loadBmp('assets/ui/loup-quatre.webp').then((i) => { this.wolfRun = i; }));
       jobs.push(load('assets/ui/ico-porte.webp').then((i) => { this.icoDoor = i; }));
       await Promise.all(jobs);
       this.buildStatics();
@@ -190,10 +201,10 @@ export class Renderer2D {
 
   drawSprite(w, alpha = 1) {
     const a = this.anim.get(w.id) || { anim: 'repos', frame: 0 };
-    const img = this.sheets[w.skin][a.anim];
+    const img = this.sheets[w.skin][a.anim][w.dir];
     const size = CELL * K, ctx = this.ctx;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img, a.frame * CELL, w.dir * CELL, CELL, CELL, w.x - PIVOT_X * K, w.z - PIVOT_Y * K, size, size);
+    ctx.drawImage(img, a.frame * CELL, 0, CELL, CELL, w.x - PIVOT_X * K, w.z - PIVOT_Y * K, size, size);
     ctx.globalAlpha = 1;
   }
 
@@ -217,7 +228,7 @@ export class Renderer2D {
   }
 
   drawCorpse(b) {
-    const ctx = this.ctx, img = this.sheets[b.skin].repos, size = CELL * K;
+    const ctx = this.ctx, img = this.sheets[b.skin].repos[0], size = CELL * K;
     ctx.save(); ctx.translate(b.x, b.z);
     ctx.fillStyle = 'rgba(40, 14, 40, 0.32)';
     ctx.beginPath(); ctx.ellipse(0, 0, 54, 15, 0, 0, Math.PI * 2); ctx.fill();
@@ -301,7 +312,7 @@ export class Renderer2D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#245754'; ctx.fillRect(0, 0, W, H);
     world();
-    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
 
     // ---------- sol
     for (const tl of this.tiles) {
