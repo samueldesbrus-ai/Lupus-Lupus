@@ -305,7 +305,11 @@ export class Renderer2D {
     if (!this.zoom) { this.camX = tx; this.camY = ty; this.zoom = 1; }
     this.camX += (tx - this.camX) * Math.min(1, dt * 6);
     this.camY += (ty - this.camY) * Math.min(1, dt * 6);
-    const ox = Math.max(0, Math.min(MAP.w - vw, this.camX - vw / 2)), oy = Math.max(0, Math.min(MAP.h - vh, this.camY - vh / 2));
+    let ox = Math.max(0, Math.min(MAP.w - vw, this.camX - vw / 2)), oy = Math.max(0, Math.min(MAP.h - vh, this.camY - vh / 2));
+    if (this.shake > 0) {   // secousse (bousculade)
+      const k = this.shake * 14; ox += (Math.random() - 0.5) * k; oy += (Math.random() - 0.5) * k;
+      this.shake = Math.max(0, this.shake - dt);
+    }
     const world = () => ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
     const toScreen = (x, z) => [(x - ox) * scale, (z - oy) * scale];
     const inView = (x0, y0, x1, y1) => x1 > ox && x0 < ox + vw && y1 > oy && y0 < oy + vh;

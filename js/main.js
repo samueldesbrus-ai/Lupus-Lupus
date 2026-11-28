@@ -4,8 +4,9 @@ import { Host } from './host.js';
 import { ROLES, SPECIALS, cardUrl } from './roles.js';
 import { Renderer2D, ambiance } from './render2d.js';
 import { Cards } from './cards.js';
-import { sfx } from './audio.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe } from './world2d.js';
+import { sfx, audio } from './audio.js';
+import { CARTE } from './carte.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge } from './world2d.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -209,7 +210,15 @@ function onMsg(m) {
       return;
     case 'state': return onState(m);
     case 'poses':
-      for (const [id, x, z, f, mv, lan, inH, alive, w] of m.p) S.poses.set(id, { x, z, f, m: mv, lan, inH, alive, w });
+      for (const [id, x, z, f, mv, lan, inH, alive, w] of m.p) {
+        const old = S.poses.get(id);
+        if (old && old.inH !== inH && id !== S.me && (S.phase === 'jour' || S.phase === 'nuit')) {   // une porte claque dans le village
+          const h = HOUSES[S.byId.get(id)?.house ?? 0].door;
+          audio.play('porte-ouvre', { x: h.x, z: h.z, range: 650, vol: 0.7 });
+          setTimeout(() => audio.play('porte-ferme', { x: h.x, z: h.z, range: 650, vol: 0.7 }), 600);
+        }
+        S.poses.set(id, { x, z, f, m: mv, lan, inH, alive, w });
+      }
       return;
     case 'tp': S.pos.x = m.x; S.pos.z = m.z; return;
     case 'votes': S.votes = new Map(m.votes); sfx.vote(); return renderReunion();
@@ -222,7 +231,16 @@ function onMsg(m) {
       S.killReadyAt = performance.now() + m.cooldown; sfx.bite();
       S.lunge = { x0: S.pos.x, z0: S.pos.z, x1: m.x, z1: m.z, t: 0 };
       return;
-    case 'cry': if (m.by !== S.me) { sfx.howl(); toast(`Un cri déchire la nuit, ${m.where}…`, 4200); } return;
+    case 'cry': if (m.by !== S.me) { sfx.howl(m.x, m.z); toast(`Un cri déchire la nuit, ${m.where}…`, 4200); } return;
+    case 'shoved':
+      S.push = { dx: m.dx, dz: m.dz, t: 0 };
+      if (m.out) S.lantern = false;
+      renderer.shake = 0.35;
+      toast(m.out ? `${m.by} t'a bousculé(e) : ta lanterne s'est éteinte !` : `${m.by} t'a bousculé(e) !`, 2600);
+      return;
+    case 'fx':
+      if (m.k === 'bouscule') { audio.play('bouscule', { x: m.x, z: m.z, range: 600 }); renderer.burst(m.x, m.z + 40, 8, ['#fae8c4', '#dc9b46', '#a187b5']); }
+      return;
     case 'devoured': sfx.bite(); toast('Tu as été dévoré(e)… Tu erres désormais en fantôme.', 5000); return;
     case 'death':
       S.known.set(m.id, m.role);
@@ -245,7 +263,7 @@ function onState(m) {
   if (me) {
     const wasIn = S.inHouse;
     S.inHouse = me.inHouse;
-    if (wasIn !== S.inHouse) sfx.click();
+    if (wasIn !== S.inHouse) { audio.play('porte-ouvre', { vol: 0.8 }); setTimeout(() => audio.play('porte-ferme', { vol: 0.75 }), 650); }
   }
   if (prev !== m.phase) enterPhase(m.phase, prev);
   else if (m.phase.startsWith('reunion')) renderReunion();
@@ -531,6 +549,17 @@ function currentActions() {
   const h = HOUSES[me.house];
   if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', icon: 'porte', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
   if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', icon: 'cloche', label: 'Sonner la cloche', run: () => net.toHost({ t: 'bell' }) });
+  if (S.phase === 'jour' || S.phase === 'nuit') {
+    let near = null, nd = 85;
+    for (const p of S.players) {
+      if (!p.alive || p.id === S.me || p.inHouse) continue;
+      const q = S.poses.get(p.id); if (!q || q.inH) continue;
+      const d = dist(S.pos, q); if (d < nd) { nd = d; near = p; }
+    }
+    const cd = Math.max(0, (S.shoveAt || 0) - performance.now());
+    if (near) acts.push({ key: 'B', label: cd ? `Bousculer <span class="cd">${Math.ceil(cd / 1000)} s</span>` : `Bousculer ${esc(near.name)}`, disabled: cd > 0,
+      run: () => { if (cd) return; S.shoveAt = performance.now() + 6000; net.toHost({ t: 'shove', target: near.id }); } });
+  }
   if (S.bodies.some((b) => dist(S.pos, b) < RANGE.report)) acts.push({ key: 'R', icon: 'parole', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
   if (night && S.role === 'voyante' && !S.seenTonight) acts.push({ key: 'V', icon: 'oeil', label: 'Sonder un joueur', run: () => openPicker('Quelle carte veux-tu découvrir ?', (id) => net.toHost({ t: 'see', target: id })) });
   if (night && !S.wolfMe) acts.push({ key: 'L', icon: 'lanterne', label: S.lantern ? 'Éteindre la lanterne' : 'Allumer la lanterne', run: () => { S.lantern = !S.lantern; net.toHost({ t: 'lantern', on: S.lantern }); sfx.click(); } });
@@ -599,6 +628,8 @@ function loop(now) {
   S.hour = (S.hour + dh * Math.min(1, dt * (Math.abs(dh) > 3 ? 0.8 : 3)) + 24) % 24;
   const amb = ambiance(S.hour);
 
+  audio.listen(S.pos.x, S.pos.z);
+
   // déplacement
   let dx = 0, dz = 0;
   if (canMove() && !S.lunge) {
@@ -610,7 +641,13 @@ function loop(now) {
   }
   const len = Math.hypot(dx, dz);
   S.moving = len > 0.05;
-  if (S.lunge) {   // bond du loup sur sa proie
+  if (S.push) {   // on vient d'être bousculé
+    const P = S.push; P.t += dt / 0.28;
+    const k = Math.min(1, P.t), v = (1 - k) * 330 * dt;
+    [S.pos.x, S.pos.z] = step(S.pos.x, S.pos.z, P.dx * v, P.dz * v);
+    S.moving = true;
+    if (k >= 1) S.push = null;
+  } else if (S.lunge) {   // bond du loup sur sa proie
     const L = S.lunge; L.t += dt / 0.24;
     const k = Math.min(1, L.t), e = 1 - (1 - k) ** 3;
     S.pos.x = L.x0 + (L.x1 - L.x0) * e; S.pos.z = L.z0 + (L.z1 - L.z0) * e;
@@ -648,9 +685,14 @@ function loop(now) {
     if (inH || (ghost && !meDead)) return;
     const moving = isMe ? S.moving : !!q.m;
     const dir = isMe ? S.f : (q.f ?? 0);
-    renderer.tick(p.id, moving, dt);
+    const an = renderer.tick(p.id, moving, dt);
+    if (an.anim === 'marche' && an.frame !== an.lastStep && (an.frame === 1 || an.frame === 5) && !ghost && !q.w) {
+      const pave = ((sm.x - CARTE.place.x) / CARTE.place.rx) ** 2 + ((sm.z - CARTE.place.z) / CARTE.place.rz) ** 2 < 1 || onBridge(sm.x, sm.z);
+      audio.play(pave ? 'pas-pave' : 'pas-herbe', isMe ? { vol: pave ? 0.35 : 0.5 } : { x: sm.x, z: sm.z, range: 520, vol: pave ? 0.3 : 0.45 });
+    }
+    an.lastStep = an.frame;
     const wolf = !!q.w && !ghost && S.phase === 'nuit';
-    if (renderer.setWolf(p.id, wolf, sm.x, sm.z, dir, t) && !isMe) sfx.howl();
+    if (renderer.setWolf(p.id, wolf, sm.x, sm.z, dir, t)) audio.play('transfo', isMe ? { vol: 0.9 } : { x: sm.x, z: sm.z, range: 1500 });
     const ally = S.role === 'loup-garou' && S.allies.includes(p.id);
     const hr = host?.solo && S.showRoles && !isMe ? host.players.get(p.id)?.role : null;
     walkers.push({
@@ -685,8 +727,21 @@ function loop(now) {
     $('#dayNum').textContent = S.day ? `Jour ${S.day} · ${Math.floor(S.hour)} h` : '';
     renderInside();
     renderActions();
+    const fx = S.pos.x, fz = S.pos.z;
+    let fd = 1e9; for (const [ex, ez] of CARTE.edge) fd = Math.min(fd, Math.hypot(ex - fx, ez - fz));
+    const mood = !S.phase || S.phase === 'home' || S.phase === 'lobby' ? 'menu'
+      : S.phase === 'fin' ? (S.extra.winner === 'loups' ? 'loups' : 'village')
+      : S.phase.startsWith('reunion') || S.phase === 'chasseur' ? 'conseil'
+      : amb.n > 0.55 ? 'nuit' : 'jour';
+    audio.scene({ mood, n: amb.n, forest: Math.max(0, Math.min(1, 1.25 - fd / 450)), river: Math.max(0, 1 - Math.abs(fx - riverX(fz)) / 650), inside: S.inHouse });
   }
   requestAnimationFrame(loop);
 }
 
 $('#btnExit').onclick = () => net.toHost({ t: 'house' });
+
+// Son : tout / sans musique / muet (mémorisé)
+const SOUND_LABEL = ['Son : tout', 'Son : sans musique', 'Son : coupé'];
+function soundBtn() { for (const b of document.querySelectorAll('.btnSound')) { b.dataset.mode = audio.mode; b.title = SOUND_LABEL[audio.mode]; const s = b.querySelector('span'); if (s) s.textContent = SOUND_LABEL[audio.mode]; } }
+for (const b of document.querySelectorAll('.btnSound')) b.onclick = (e) => { e.stopPropagation(); audio.cycleMode(); soundBtn(); };
+soundBtn();

@@ -8,6 +8,7 @@ const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886'
 const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.house, BELL_RANGE = RANGE.bell;
 const KILL_COOLDOWN = 25000;
 const WOLF_TIME = 4200; // durée de la forme de loup après une attaque
+const SHOVE_RANGE = 90, SHOVE_CD = 6000;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -61,6 +62,7 @@ export class Host {
       case 'see': return this.see(p, this.players.get(m.target));
       case 'vote': return this.vote(p, m.target);
       case 'shoot': return this.shoot(p, this.players.get(m.target));
+      case 'shove': return this.shove(p, this.players.get(m.target));
     }
   }
 
@@ -143,6 +145,8 @@ export class Host {
         if (!night && Math.random() < 0.03) { p.inHouse = false; p.x = home.x; p.z = home.z + 12; this.sendState(); }
         continue;
       }
+      if (p.push && p.push.t > 0) { [p.x, p.z] = step(p.x, p.z, p.push.dx * 28, p.push.dz * 28); p.push.t -= 100; p.m = 1; continue; }
+      if (night && !p.lantern && Math.random() < 0.02) p.lantern = true;   // rallume sa lanterne
       if (p.wait > 0) { p.wait -= 100; continue; }
       let goal = p.goal;
       if (night && p.homebody && elapsed > 3000) {
@@ -300,6 +304,22 @@ export class Host {
     this.sendState();
   }
 
+  // Bousculer : repousse l'autre ; la nuit, sa lanterne s'éteint.
+  shove(p, v) {
+    if (!v || v === p || !p.alive || !v.alive || p.inHouse || v.inHouse || !(this.phase === 'jour' || this.phase === 'nuit')) return;
+    const now = Date.now();
+    if (now - (p.lastShove || 0) < SHOVE_CD) return;
+    const d = dist(p, v);
+    if (d > SHOVE_RANGE) return;
+    p.lastShove = now;
+    const dx = (v.x - p.x) / (d || 1), dz = (v.z - p.z) / (d || 1);
+    const out = this.phase === 'nuit' && v.lantern;
+    if (out) v.lantern = false;
+    if (v.bot) { v.push = { dx, dz, t: 300 }; v.wait = 700; }
+    this.net.toOne(v.id, { t: 'shoved', dx, dz, by: p.name, out });
+    this.net.toAll({ t: 'fx', k: 'bouscule', x: Math.round(v.x), z: Math.round(v.z) });
+  }
+
   kill(p, v) {
     if (this.phase !== 'nuit' || !v || !p.alive || !v.alive || p.inHouse || v.inHouse) return;
     if (p.role !== 'loup-garou' || v.role === 'loup-garou') return;
@@ -312,7 +332,7 @@ export class Host {
     this.pending.push(v.id);
     this.net.toOne(p.id, { t: 'killed', cooldown: KILL_COOLDOWN, x: v.x, z: v.z, wolf: WOLF_TIME });
     this.net.toOne(v.id, { t: 'devoured' });
-    this.net.toAll({ t: 'cry', by: p.id, where: describe(v.x, v.z) });
+    this.net.toAll({ t: 'cry', by: p.id, where: describe(v.x, v.z), x: Math.round(v.x), z: Math.round(v.z) });
     this.sendState();
     this.checkWin();
   }
