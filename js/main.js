@@ -486,9 +486,18 @@ canvas.addEventListener('pointercancel', endStick);
 
 // ====================== Commandes ======================
 const keys = new Set();
+// Graphismes allégés (mémorisé) et compteur d'images (touche F ou ?fps)
+const GFX_KEY = 'lupus-gfx-low';
+try { $('#gfxLow').checked = localStorage.getItem(GFX_KEY) === '1'; } catch {}
+renderer.setLow($('#gfxLow').checked);
+$('#gfxLow').onchange = () => { renderer.setLow($('#gfxLow').checked); try { localStorage.setItem(GFX_KEY, $('#gfxLow').checked ? '1' : '0'); } catch {} };
+if (new URLSearchParams(location.search).has('fps')) $('#fps').classList.add('show');
+let fpsN = 0, fpsT = 0, fpsV = 0;
+
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.key.toLowerCase());
+  if (e.key.toLowerCase() === 'f') $('#fps').classList.toggle('show');
   if (!S.phase || S.phase === 'lobby' || S.phase === 'home') return;
   const k = e.key.toLowerCase();
   const a = currentActions().find((x) => x.key.toLowerCase() === k);
@@ -569,6 +578,15 @@ function loop(now) {
   // pas plus de 60 images par seconde (les écrans à 120 Hz doublaient le travail)
   if (now - last < 15.5) { requestAnimationFrame(loop); return; }
   renderer.adapt(now - last);
+  fpsN++;
+  if (now - fpsT > 1000) {
+    fpsV = Math.round((fpsN * 1000) / (now - fpsT)); fpsN = 0; fpsT = now;
+    if ($('#fps').classList.contains('show')) $('#fps').textContent = `${fpsV} img/s · dessin ${(renderer.drawMs || 0).toFixed(1)} ms\n${renderer.cv.width}×${renderer.cv.height} · qualité ${Math.round(renderer.q * 100)} %${renderer.low ? ' · allégé' : ''}`;
+    // trop lent même en qualité réduite : on passe en graphismes allégés
+    if (S.phase === 'jour' || S.phase === 'nuit') {
+      if (fpsV < 24 && renderer.q < 0.5 && !renderer.low) { renderer.setLow(true); $('#gfxLow').checked = true; toast('Graphismes allégés activés pour plus de fluidité.', 3500); }
+    }
+  }
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const t = now / 1000;
   const me = S.byId.get(S.me);
