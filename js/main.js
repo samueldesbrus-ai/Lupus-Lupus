@@ -1,11 +1,11 @@
-// Lupus Lupus — point d'entrée : écrans, réception des messages, rendu 3D, commandes.
+// Lupus Lupus — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
 import { Net } from './net.js';
 import { Host } from './host.js';
 import { ROLES, SPECIALS, cardUrl } from './roles.js';
-import { Renderer2D } from './render2d.js';
+import { Renderer2D, ambiance } from './render2d.js';
 import { Cards } from './cards.js';
 import { sfx } from './audio.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom } from './world2d.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe } from './world2d.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -16,10 +16,11 @@ const S = {
   endsAt: 0, day: 0, bodies: [], extra: {}, votes: new Map(), known: new Map(),
   killReadyAt: 0, seenTonight: false, lantern: true, inHouse: false,
   pos: { x: 0, z: 0 }, f: 0, moving: false, poses: new Map(), settings: null, lobbyPlayers: [],
+  hour: 6.6, reunionHour: 9, sel: null, lunge: null,
 };
 window.__S = S; // debug
-window.__dbg = { get night() { return nightF; }, get pull() { return pullT; } };
-let nightF = 0, pullT = 0;
+window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; } };
+let pullT = 0;
 
 // ====================== Écrans ======================
 function show(id) {
@@ -208,7 +209,7 @@ function onMsg(m) {
       return;
     case 'state': return onState(m);
     case 'poses':
-      for (const [id, x, z, f, mv, lan, inH, alive] of m.p) S.poses.set(id, { x, z, f, m: mv, lan, inH, alive });
+      for (const [id, x, z, f, mv, lan, inH, alive, w] of m.p) S.poses.set(id, { x, z, f, m: mv, lan, inH, alive, w });
       return;
     case 'tp': S.pos.x = m.x; S.pos.z = m.z; return;
     case 'votes': S.votes = new Map(m.votes); sfx.vote(); return renderReunion();
@@ -217,7 +218,11 @@ function onMsg(m) {
       S.known.set(m.id, m.role);
       Cards.reveal(m.role, m.name, 'Vision de la voyante : toi seule vois cette carte.', 3200);
       return;
-    case 'killed': S.killReadyAt = performance.now() + m.cooldown; sfx.bite(); return;
+    case 'killed':
+      S.killReadyAt = performance.now() + m.cooldown; sfx.bite();
+      S.lunge = { x0: S.pos.x, z0: S.pos.z, x1: m.x, z1: m.z, t: 0 };
+      return;
+    case 'cry': if (m.by !== S.me) { sfx.howl(); toast(`Un cri déchire la nuit, ${m.where}…`, 4200); } return;
     case 'devoured': sfx.bite(); toast('Tu as été dévoré(e)… Tu erres désormais en fantôme.', 5000); return;
     case 'death':
       S.known.set(m.id, m.role);
@@ -259,7 +264,8 @@ function enterPhase(ph, prev) {
     S.votes = new Map();
     S.killReadyAt = 0;
     const h = HOUSES[me.house];
-    S.pos = { x: h.door.x, z: h.door.z + 10 };
+    S.pos = { x: h.door.x, z: h.door.z + 14 };
+    S.hour = 6.6;
     $('#mycard img').src = cardUrl(S.role);
     $('#mycard').style.display = 'block';
     const al = $('#allies');
@@ -268,26 +274,30 @@ function enterPhase(ph, prev) {
       al.textContent = 'Ta meute : ' + S.allies.map((id) => S.byId.get(id)?.name).join(', ');
     } else al.style.display = 'none';
     Cards.drawRole(S.role, ROLES[S.role].name, ROLES[S.role].power);
-    toast(['Ta maison est celle en haut à gauche.', 'Ta maison est celle en haut à droite.', 'Ta maison est celle en bas à gauche.', 'Ta maison est celle en bas à droite.'][me.house], 6000);
+    const mates = S.players.filter((p) => p.house === me.house && p.id !== S.me).map((p) => p.name);
+    toast(`Ta chaumière est ${describe(h.door.x, h.door.z)}${mates.length ? ` (avec ${mates.join(', ')})` : ''}. Une flèche t'y ramène à la tombée du jour.`, 7000);
   }
   if (ph !== 'pioche' && ph !== 'reunion-debat' && ph !== 'reunion-vote') Cards.flush();
   if (ph === 'jour') {
     pull();
     sfx.rooster();
-    Cards.phase('jour', prev === 'pioche' ? 'Premier jour' : 'Le jour se lève', `Jour ${S.day}`);
+    if (prev === 'pioche') tableau('prairie', 'Premier jour', 'Le soleil se lève sur le village. Parmi vous, des loups…');
+    else tableau('place-jour', 'Le jour se lève', `Jour ${S.day} : au travail, et ouvrez l'œil.`);
   }
   if (ph === 'nuit') {
     pull();
     sfx.howl();
     S.seenTonight = false;
     S.lantern = true;
-    Cards.phase('nuit', 'La nuit tombe', "Le village s'endort… les loups se réveillent.");
+    tableau('chemin', 'La nuit tombe', S.role === 'loup-garou' ? 'La lune est pleine. À toi de chasser.' : "Rentre vite, ou garde ta lanterne allumée…", 2600);
   }
   if (ph === 'reunion-revel') {
     sfx.bell();
     const x = S.extra;
+    S.reunionHour = prev === 'nuit' ? 6.4 : S.hour;
+    S.sel = null;
     const sub = x.reason === 'corps' && x.by ? `${x.by} a trouvé un corps !` : x.reason === 'cloche' && x.by ? `${x.by} a sonné la cloche.` : REASONS[x.reason];
-    Cards.phase('reunion', 'Réunion !', sub, 1300);
+    tableau(x.reason === 'matin' ? 'puits' : x.reason === 'corps' ? 'foret' : 'rue-soir', x.reason === 'matin' ? "L'aube" : 'Au conseil !', sub, 2000);
     for (const d of x.deaths || []) {
       S.known.set(d.id, d.role);
       Cards.reveal(d.role, d.name, CAUSES[d.cause] || '', 2400);
@@ -309,31 +319,95 @@ function enterPhase(ph, prev) {
   renderReunion();
 }
 
-// ====================== Réunion ======================
+// ====================== Conseil dans la halle ======================
+const BASE = document.documentElement.dataset.base || '';
+const sheetUrl = (p) => `${BASE}assets/sprites/${renderer.skinId(p.skin ?? S.players.indexOf(p))}/repos.webp`;
+const icon = (k) => `${BASE}assets/ui/ico-${k}.webp`;
+const STAGES = { 'reunion-revel': ['Révélations…', 'aube'], 'reunion-debat': ['Débattez : qui ment ?', 'parole'], 'reunion-vote': ['Choisis un suspect, puis confirme', 'vote'], 'reunion-verdict': ['Verdict', 'vote'], chasseur: ['Le chasseur tire…', 'oeil'] };
+
 function renderReunion() {
   if (!S.phase.startsWith('reunion') && S.phase !== 'chasseur') return;
   const me = S.byId.get(S.me);
-  const canVote = S.phase === 'reunion-vote' && me?.alive;
-  const stage = { 'reunion-revel': 'Révélations…', 'reunion-debat': 'Débat : discutez !', 'reunion-vote': 'Votez !', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur tire…' }[S.phase];
-  $('#rStage').textContent = stage || '';
-  $('#rTitle').textContent = 'Réunion';
+  const voted = S.votes.has(S.me);
+  const canVote = S.phase === 'reunion-vote' && me?.alive && !voted;
+  const [stage, ic] = STAGES[S.phase] || ['', 'vote'];
+  $('#rStage').textContent = S.phase === 'reunion-vote' && voted ? 'Ton galet est posé. On attend les autres…' : stage;
+  $('#rIcon').src = icon(S.phase === 'reunion-revel' && S.extra.reason === 'cloche' ? 'cloche' : ic);
   const tally = new Map();
   for (const [voter, target] of S.votes) {
     if (!tally.has(target)) tally.set(target, []);
     tally.get(target).push(voter);
   }
-  const chip = (vid) => { const v = S.byId.get(vid); return `<span class="chip" title="${esc(v?.name)}" style="background:${v?.color}"></span>`; };
-  $('#rGrid').innerHTML = S.players.map((p) => {
+  const n = S.players.length;
+  const portrait = innerWidth < innerHeight;
+  $('#rSeats').innerHTML = S.players.map((p, i) => {
+    const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
+    const x = 50 + Math.cos(a) * (portrait ? 38 : 40), y = 52 + Math.sin(a) * (portrait ? 40 : 37);
     const role = !p.alive ? S.known.get(p.id) : null;
-    const img = role ? cardUrl(role) : cardUrl('dos');
-    const cls = ['rp', p.alive ? '' : 'dead', canVote && p.alive ? 'votable' : '', S.votes.get(S.me) === p.id ? 'mine' : '', p.id === S.me ? 'me' : ''].join(' ');
-    return `<div class="${cls}" data-id="${p.id}"><img src="${img}" alt=""><div class="nm" style="background:${p.color}">${esc(p.name)}</div><div class="chips">${(tally.get(p.id) || []).map(chip).join('')}</div></div>`;
+    const cls = ['seat', p.alive ? '' : 'dead', canVote && p.alive && p.id !== S.me ? 'votable' : '', (S.sel === p.id && !voted) || S.votes.get(S.me) === p.id ? 'sel' : '',
+      p.id === S.me ? 'me' : '', S.phase === 'reunion-verdict' && S.extra.out === p.id ? 'out' : ''].join(' ');
+    const peb = (tally.get(p.id) || []).map((vid) => `<span class="pebble" title="${esc(S.byId.get(vid)?.name)}" style="background:${S.byId.get(vid)?.color}"></span>`).join('');
+    return `<div class="${cls}" data-id="${p.id}" style="left:${x}%;top:${y}%"><div class="pt" style="background-image:url('${sheetUrl(p)}')"></div>${role ? `<img class="card" src="${cardUrl(role)}" alt="">` : ''}<div class="nm">${esc(p.name)}</div><div class="pebbles">${peb}</div></div>`;
   }).join('');
-  $('#rGrid').querySelectorAll('.rp.votable').forEach((el) => { el.onclick = () => net.toHost({ t: 'vote', target: el.dataset.id }); });
-  const skip = $('#btnSkip');
-  skip.style.display = canVote ? '' : 'none';
-  skip.textContent = `Ne voter contre personne${tally.get('skip') ? ` (${tally.get('skip').length})` : ''}`;
-  skip.onclick = () => net.toHost({ t: 'vote', target: 'skip' });
+  $('#rSeats').querySelectorAll('.seat.votable').forEach((el) => { el.onclick = () => { S.sel = el.dataset.id; sfx.click(); renderReunion(); }; });
+  const conf = $('#btnConfirm'), skip = $('#btnSkip');
+  conf.style.display = skip.style.display = S.phase === 'reunion-vote' && me?.alive ? '' : 'none';
+  conf.disabled = !canVote || !S.sel;
+  conf.textContent = voted ? 'Vote confirmé' : S.sel ? `Confirmer : ${S.byId.get(S.sel)?.name}` : 'Confirmer le vote';
+  conf.onclick = () => { if (canVote && S.sel) { net.toHost({ t: 'vote', target: S.sel }); sfx.vote(); } };
+  skip.disabled = !canVote;
+  skip.textContent = `S'abstenir${tally.get('skip') ? ` (${tally.get('skip').length})` : ''}`;
+  skip.onclick = () => canVote && net.toHost({ t: 'vote', target: 'skip' });
+}
+addEventListener('resize', () => renderReunion());
+
+// ====================== Tableaux de récit ======================
+let tbDone = null;
+function tableau(img, title, sub, ms = 2300) {
+  if (NORENDER) return Promise.resolve();
+  const el = $('#tableau'), card = el.querySelector('.tb-card');
+  if (tbDone) tbDone();
+  el.querySelector('img').src = `${BASE}assets/recit/${img}.webp`;
+  el.querySelector('.tb-title').textContent = title;
+  el.querySelector('.tb-sub').textContent = sub || '';
+  el.classList.add('show');
+  card.animate([{ transform: 'translateY(60px) rotate(-4deg) scale(0.86)', opacity: 0 }, { transform: 'translateY(0) rotate(-1deg) scale(1)', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.2,1.3,.4,1)', fill: 'both' });
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, fill: 'both' });
+  return new Promise((res) => {
+    let closed = false;
+    const close = () => {
+      if (closed) return; closed = true; tbDone = null;
+      card.animate([{ transform: 'translateY(0) rotate(-1deg)', opacity: 1 }, { transform: 'translateY(-40px) rotate(2deg) scale(0.95)', opacity: 0 }], { duration: 380, fill: 'both' });
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 400, fill: 'both' }).onfinish = () => { el.classList.remove('show'); res(); };
+    };
+    tbDone = close;
+    el.onclick = close;
+    setTimeout(close, ms);
+  });
+}
+
+// ====================== Intérieur de la chaumière ======================
+let inSig = '';
+function renderInside() {
+  const el = $('#inside');
+  const showIt = S.inHouse && (S.phase === 'jour' || S.phase === 'nuit');
+  el.classList.toggle('show', showIt);
+  if (!showIt) { inSig = ''; return; }
+  const me = S.byId.get(S.me);
+  const day = S.hour > 6.8 && S.hour < 19.6;
+  el.classList.toggle('day', day);
+  const mates = S.players.filter((p) => p.alive && p.house === me.house && (p.id === S.me || S.poses.get(p.id)?.inH));
+  const hh = Math.floor(S.hour % 24);
+  const sig = mates.map((p) => p.id).join() + day + hh;
+  if (sig === inSig) return;
+  inSig = sig;
+  $('#inPeople').innerHTML = mates.map((p) => `<div class="in-person ${p.id === S.me ? 'me' : ''}" style="background-image:url('${sheetUrl(p)}')"><span>${esc(p.name)}</span></div>`).join('');
+  const others = mates.filter((p) => p.id !== S.me).map((p) => p.name);
+  $('#inTitle').textContent = day ? 'Chez toi' : 'Au coin du feu';
+  $('#inText').textContent = (day
+    ? `Il est ${hh} h. La porte est close ; dehors, le village vit sans toi.`
+    : `Il est ${hh} h. Volets clos, le feu crépite. Aucun loup ne peut t'atteindre ici… mais tu ne vois rien du dehors.`)
+    + (others.length ? ` Avec toi : ${others.join(', ')}.` : ' Tu es seul(e).');
 }
 
 // ====================== Sélecteur (voyante, chasseur) ======================
@@ -358,7 +432,7 @@ function showEnd() {
   const won = (x.winner === 'loups') === (S.role === 'loup-garou');
   $('#endTitle').textContent = (x.winner === 'loups' ? 'Les loups-garous l\'emportent !' : 'Le village l\'emporte !') + (won ? ' Bravo !' : '');
   setTimeout(() => {
-    Cards.phase(x.winner === 'loups' ? 'loups' : 'village', x.winner === 'loups' ? 'Victoire des loups' : 'Victoire du village', '', 1800).then(() => {
+    tableau(x.winner === 'loups' ? 'loup' : 'rue-jour', x.winner === 'loups' ? 'Victoire des loups' : 'Victoire du village', x.winner === 'loups' ? 'La meute règne désormais sur le village.' : 'Le dernier loup est démasqué. Le village respire.', 3200).then(() => {
       $('#end').classList.add('show');
       Cards.revealAll($('#endCards'), x.roles);
     });
@@ -432,7 +506,7 @@ function currentActions() {
   const acts = [];
   if (!me.alive) return acts;
   const night = S.phase === 'nuit';
-  if (S.inHouse) return [{ key: 'E', label: 'Sortir', run: () => net.toHost({ t: 'house' }) }];
+  if (S.inHouse) return [{ key: 'E', label: 'Sortir', icon: 'porte', run: () => net.toHost({ t: 'house' }) }];
   // loup : dévorer
   if (night && S.role === 'loup-garou') {
     let best = null, bd = RANGE.kill;
@@ -443,20 +517,20 @@ function currentActions() {
       if (d < bd) { bd = d; best = p; }
     }
     const left = Math.max(0, S.killReadyAt - performance.now());
-    if (best) acts.push({ key: 'E', label: left > 0 ? `Dévorer <span class="cd">${Math.ceil(left / 1000)} s</span>` : 'Dévorer', cls: 'wolf', disabled: left > 0, run: () => left <= 0 && net.toHost({ t: 'kill', target: best.id }) });
+    if (best) acts.push({ key: 'E', icon: 'patte', label: left > 0 ? `Dévorer <span class="cd">${Math.ceil(left / 1000)} s</span>` : 'Dévorer', cls: 'wolf', disabled: left > 0, run: () => left <= 0 && net.toHost({ t: 'kill', target: best.id }) });
   }
   const h = HOUSES[me.house];
-  if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
-  if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', label: "Donner l'alerte au puits", run: () => net.toHost({ t: 'bell' }) });
-  if (S.bodies.some((b) => dist(S.pos, b) < RANGE.report)) acts.push({ key: 'R', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
-  if (night && S.role === 'voyante' && !S.seenTonight) acts.push({ key: 'V', label: 'Sonder un joueur', run: () => openPicker('Quelle carte veux-tu découvrir ?', (id) => net.toHost({ t: 'see', target: id })) });
-  if (night) acts.push({ key: 'L', label: S.lantern ? 'Éteindre la lanterne' : 'Allumer la lanterne', run: () => { S.lantern = !S.lantern; net.toHost({ t: 'lantern', on: S.lantern }); sfx.click(); } });
+  if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', icon: 'porte', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
+  if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', icon: 'cloche', label: 'Sonner la cloche', run: () => net.toHost({ t: 'bell' }) });
+  if (S.bodies.some((b) => dist(S.pos, b) < RANGE.report)) acts.push({ key: 'R', icon: 'parole', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
+  if (night && S.role === 'voyante' && !S.seenTonight) acts.push({ key: 'V', icon: 'oeil', label: 'Sonder un joueur', run: () => openPicker('Quelle carte veux-tu découvrir ?', (id) => net.toHost({ t: 'see', target: id })) });
+  if (night && !S.wolfMe) acts.push({ key: 'L', icon: 'lanterne', label: S.lantern ? 'Éteindre la lanterne' : 'Allumer la lanterne', run: () => { S.lantern = !S.lantern; net.toHost({ t: 'lantern', on: S.lantern }); sfx.click(); } });
   return acts;
 }
 
 let lastActs = '';
 function renderActions() {
-  const acts = currentActions();
+  const acts = S.inHouse ? [] : currentActions();
   const sig = acts.map((a) => a.key + a.label + a.disabled).join('|');
   if (sig === lastActs) return;
   lastActs = sig;
@@ -465,7 +539,7 @@ function renderActions() {
   for (const a of acts) {
     const b = document.createElement('button');
     b.className = 'btn ' + (a.cls || '');
-    b.innerHTML = `<kbd>${a.key}</kbd> ${a.label}`;
+    b.innerHTML = `${a.icon ? `<img class="ai" src="${icon(a.icon)}" alt="">` : ''}<kbd>${a.key}</kbd> ${a.label}`;
     b.disabled = !!a.disabled;
     b.onclick = () => a.run();
     el.appendChild(b);
@@ -474,18 +548,39 @@ function renderActions() {
 
 // ====================== Boucle ======================
 let sendT = 0, hudT = 0;
-const PHASE_NAMES = { pioche: 'Distribution', jour: 'Jour', nuit: 'Nuit', 'reunion-revel': 'Réunion', 'reunion-debat': 'Débat', 'reunion-vote': 'Vote', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur', fin: 'Fin' };
+const PHASE_NAMES = { pioche: 'Distribution', jour: 'Jour', nuit: 'Nuit', 'reunion-revel': 'Conseil', 'reunion-debat': 'Débat', 'reunion-vote': 'Vote', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur', fin: 'Fin' };
 const smooth = new Map();
+
+// L'heure du village découle de l'avancée de la phase : aube → plein jour → heure dorée → crépuscule → nuit.
+function targetHour() {
+  if (S.forceHour !== undefined) return S.forceHour;
+  const d = S.settings?.durations || { jour: 60, nuit: 90 };
+  const left = Math.max(0, S.endsAt - performance.now()) / 1000;
+  if (S.phase === 'jour') return 6.5 + (1 - left / d.jour) * 13.6;      // 6 h 30 → 20 h 06
+  if (S.phase === 'nuit') return 20.4 + (1 - left / d.nuit) * 9.3;       // 20 h 24 → 5 h 42
+  if (S.phase === 'pioche') return 6.6;
+  if (S.phase.startsWith('reunion') || S.phase === 'chasseur') return S.reunionHour;
+  if (S.phase === 'fin') return S.extra.winner === 'loups' ? 23.5 : 9.5;
+  return 10;
+}
+const PHASE_ICON = (h) => (S.phase.startsWith('reunion') ? 'vote' : h >= 5.3 && h < 8 ? 'aube' : h >= 19.6 || h < 5.3 ? 'lune' : 'aube');
 
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const t = now / 1000;
   const me = S.byId.get(S.me);
   const alive = me?.alive;
+  const myPose = S.poses.get(S.me);
+  S.wolfMe = !!(myPose && myPose.w);
+
+  // heure (rejoint la cible en douceur, en tournant dans le bon sens)
+  let dh = ((targetHour() - S.hour + 36) % 24) - 12;
+  S.hour = (S.hour + dh * Math.min(1, dt * (Math.abs(dh) > 3 ? 0.8 : 3)) + 24) % 24;
+  const amb = ambiance(S.hour);
 
   // déplacement
   let dx = 0, dz = 0;
-  if (canMove()) {
+  if (canMove() && !S.lunge) {
     if (keys.has('z') || keys.has('w') || keys.has('arrowup')) dz -= 1;
     if (keys.has('s') || keys.has('arrowdown')) dz += 1;
     if (keys.has('q') || keys.has('a') || keys.has('arrowleft')) dx -= 1;
@@ -494,10 +589,16 @@ function loop(now) {
   }
   const len = Math.hypot(dx, dz);
   S.moving = len > 0.05;
-  if (S.moving) {
-    const sp = SPEED * (alive ? 1 : 1.25) * dt * Math.min(1, len) / len;
+  if (S.lunge) {   // bond du loup sur sa proie
+    const L = S.lunge; L.t += dt / 0.24;
+    const k = Math.min(1, L.t), e = 1 - (1 - k) ** 3;
+    S.pos.x = L.x0 + (L.x1 - L.x0) * e; S.pos.z = L.z0 + (L.z1 - L.z0) * e;
+    S.f = dirFrom(L.x1 - L.x0, L.z1 - L.z0); S.moving = true;
+    if (k >= 1) S.lunge = null;
+  } else if (S.moving) {
+    const sp = SPEED * (alive ? (S.wolfMe ? 1.4 : 1) : 1.25) * dt * Math.min(1, len) / len;
     if (alive) [S.pos.x, S.pos.z] = step(S.pos.x, S.pos.z, dx * sp, dz * sp);
-    else { S.pos.x = Math.max(20, Math.min(1650, S.pos.x + dx * sp)); S.pos.z = Math.max(100, Math.min(900, S.pos.z + dz * sp)); }
+    else { S.pos.x = Math.max(20, Math.min(MAP.w - 20, S.pos.x + dx * sp)); S.pos.z = Math.max(60, Math.min(MAP.h - 20, S.pos.z + dz * sp)); }
     S.f = dirFrom(dx, dz);
   }
   sendT -= dt;
@@ -506,11 +607,10 @@ function loop(now) {
     net.toHost({ t: 'mv', x: Math.round(S.pos.x), z: Math.round(S.pos.z), f: S.f, m: S.moving ? 1 : 0 });
   }
 
-  // jour / nuit, recul de la caméra aux changements de phase
-  nightF += ((S.phase === 'nuit' ? 1 : 0) - nightF) * Math.min(1, dt * 0.9);
   pullT = Math.max(0, pullT - dt);
   const pk = pullT > 0 ? Math.sin(Math.min(1, pullT / 2.4) * Math.PI) : 0;
-  const night = nightF > 0.5;
+  const night = amb.n > 0.5;
+  const lanternOut = amb.n > 0.3;
 
   // personnages
   const meDead = me && !me.alive;
@@ -526,12 +626,15 @@ function loop(now) {
     const ghost = !p.alive;
     if (inH || (ghost && !meDead)) return;
     const moving = isMe ? S.moving : !!q.m;
+    const dir = isMe ? S.f : (q.f ?? 0);
     renderer.tick(p.id, moving, dt);
+    const wolf = !!q.w && !ghost && S.phase === 'nuit';
+    if (renderer.setWolf(p.id, wolf, sm.x, sm.z, dir, t) && !isMe) sfx.howl();
     const ally = S.role === 'loup-garou' && S.allies.includes(p.id);
     const hr = host?.solo && S.showRoles && !isMe ? host.players.get(p.id)?.role : null;
     walkers.push({
-      id: p.id, x: sm.x, z: sm.z, dir: isMe ? S.f : (q.f ?? 0), skin: renderer.skinId(p.skin ?? i), ghost,
-      lantern: night && !ghost, lanternLit: isMe ? S.lantern : !!q.lan,
+      id: p.id, x: sm.x, z: sm.z, dir, moving, skin: renderer.skinId(p.skin ?? i), ghost,
+      lantern: lanternOut && !ghost && !wolf, lanternLit: isMe ? S.lantern : !!q.lan,
       color: p.color,
       label: (!night || isMe || ally || ghost) ? (hr ? `${p.name} · ${ROLES[hr].name}` : p.name) : null,
       labelColor: ally && night ? '#e79bb4' : null,
@@ -540,9 +643,10 @@ function loop(now) {
   const bodies = S.bodies.map((b) => { const i = S.players.findIndex((p) => p.id === b.id); return { x: b.x, z: b.z, skin: renderer.skinId(S.players[i]?.skin ?? i) }; });
   const litHouses = new Set(S.players.filter((p) => p.inHouse).map((p) => p.house));
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
-  renderer.draw({
-    walkers, bodies, nightF, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead,
-    lightR: S.role === 'petite-fille' ? 380 : 260,
+  if (!NORENDER) renderer.draw({
+    walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead,
+    lightR: S.role === 'petite-fille' ? 400 : 290,
+    homeIdx: me?.house, compass: me?.alive && !S.inHouse && (S.phase === 'pioche' || (S.phase === 'nuit') || (S.phase === 'jour' && S.hour > 17.8)),
   });
 
   // interface
@@ -551,10 +655,14 @@ function loop(now) {
     hudT = 0.2;
     const left = Math.max(0, S.endsAt - performance.now());
     const sec = Math.ceil(left / 1000);
-    $('#timer').textContent = S.endsAt && S.phase !== 'fin' ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '';
+    const tm = S.endsAt && S.phase !== 'fin' ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '';
+    $('#timer').textContent = tm;
+    $('#rTimer').textContent = tm;
     $('#phaseName').textContent = PHASE_NAMES[S.phase] || '';
-    $('#dayNum').textContent = S.day ? `Jour ${S.day}` : '';
-    $('#inside').classList.toggle('show', S.inHouse && (S.phase === 'jour' || S.phase === 'nuit'));
+    const ic = icon(PHASE_ICON(S.hour));
+    if ($('#phaseIcon').getAttribute('src') !== ic) $('#phaseIcon').src = ic;
+    $('#dayNum').textContent = S.day ? `Jour ${S.day} · ${Math.floor(S.hour)} h` : '';
+    renderInside();
     renderActions();
   }
   requestAnimationFrame(loop);

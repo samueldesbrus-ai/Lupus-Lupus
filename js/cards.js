@@ -43,6 +43,7 @@ function caption(text, sub) {
 
 // Fait apparaître une carte de dos, la retourne, la garde un moment, puis la fait partir.
 async function showFlip({ front, cls = '', title, sub, hold = 2200, from = 'bottom', keep = false, button }) {
+  const g0 = gen;
   const st = stage();
   st.classList.add('show');
   const wrap = document.createElement('div');
@@ -60,7 +61,8 @@ async function showFlip({ front, cls = '', title, sub, hold = 2200, from = 'bott
   await card.animate([{ transform: 'rotateZ(-3deg) rotateY(0deg) scale(1)' }, { transform: 'rotateZ(1deg) rotateY(90deg) scale(1.12)' }, { transform: 'rotateZ(0deg) rotateY(180deg) scale(1)' }],
     { duration: 700, easing: 'ease-in-out', fill: 'forwards' }).finished;
   wrap.classList.add('revealed');
-  if (button) {
+  if (g0 !== gen) hold = 0; // la phase a changé pendant l'animation
+  if (button && hold) {
     const b = document.createElement('button');
     b.className = 'btn small'; b.textContent = button;
     wrap.appendChild(b);

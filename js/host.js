@@ -1,12 +1,13 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
 import { dealRoles, ROLES } from './roles.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot } from './world2d.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe } from './world2d.js';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
 
 const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.house, BELL_RANGE = RANGE.bell;
 const KILL_COOLDOWN = 25000;
+const WOLF_TIME = 4200; // durée de la forme de loup après une attaque
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -149,7 +150,7 @@ export class Host {
         if (dist(p, home) < 30) { p.inHouse = true; this.sendState(); continue; }
       }
       if (night && p.role === 'loup-garou' && elapsed > 10000) {
-        let prey = null, bd = 320;
+        let prey = null, bd = 460;
         for (const q of this.players.values()) {
           if (!q.alive || q.inHouse || q.role === 'loup-garou') continue;
           const d = dist(p, q);
@@ -179,7 +180,7 @@ export class Host {
     for (const p of this.players.values()) {
       if (!p.bot || !p.alive) continue;
       setTimeout(() => {
-        if (this.phase !== 'reunion-vote' || !p.alive) return;
+        if (this.phase !== 'reunion-vote' || !p.alive || this.votes.has(p.id)) return;
         const others = [...this.players.values()].filter((q) => q.alive && q.id !== p.id && !(p.role === 'loup-garou' && q.role === 'loup-garou'));
         const counts = new Map();
         for (const t of this.votes.values()) if (t !== 'skip') counts.set(t, (counts.get(t) || 0) + 1);
@@ -238,6 +239,7 @@ export class Host {
     this.endsAt = seconds ? Date.now() + seconds * 1000 : 0;
     this.extra = extra;
     this.phaseStart = Date.now();
+    if (phase !== 'nuit') for (const p of this.players.values()) p.wolfUntil = 0;
     if (phase === 'nuit') for (const p of this.players.values()) { p.seenTonight = false; p.lantern = true; p.homebody = p.bot && p.role !== 'loup-garou' && Math.random() < 0.35; }
     if (phase === 'reunion-vote') this.botsVote();
     if (phase === 'chasseur' && this.players.get(extra.hunter)?.bot) {
@@ -267,7 +269,8 @@ export class Host {
     // positions
     if (this.phase !== 'lobby') {
       const list = [];
-      for (const p of this.players.values()) list.push([p.id, Math.round(p.x), Math.round(p.z), p.f, p.m ? 1 : 0, p.lantern ? 1 : 0, p.inHouse ? 1 : 0, p.alive ? 1 : 0]);
+      const now = Date.now();
+      for (const p of this.players.values()) list.push([p.id, Math.round(p.x), Math.round(p.z), p.f, p.m ? 1 : 0, p.lantern ? 1 : 0, p.inHouse ? 1 : 0, p.alive ? 1 : 0, (p.wolfUntil || 0) > now ? 1 : 0]);
       this.net.toAll({ t: 'poses', p: list });
     }
     if (!this.endsAt || Date.now() < this.endsAt) return;
@@ -302,11 +305,14 @@ export class Host {
     if (p.role !== 'loup-garou' || v.role === 'loup-garou') return;
     if (Date.now() - p.lastKill < KILL_COOLDOWN || dist(p, v) > KILL_RANGE) return;
     p.lastKill = Date.now();
+    p.wolfUntil = Date.now() + WOLF_TIME;
+    p.x = v.x; p.z = v.z;
     this.die(v, 'loup');
     this.bodies.push({ id: v.id, x: v.x, z: v.z, f: v.f });
     this.pending.push(v.id);
-    this.net.toOne(p.id, { t: 'killed', cooldown: KILL_COOLDOWN });
+    this.net.toOne(p.id, { t: 'killed', cooldown: KILL_COOLDOWN, x: v.x, z: v.z, wolf: WOLF_TIME });
     this.net.toOne(v.id, { t: 'devoured' });
+    this.net.toAll({ t: 'cry', by: p.id, where: describe(v.x, v.z) });
     this.sendState();
     this.checkWin();
   }
@@ -365,7 +371,7 @@ export class Host {
   }
 
   vote(p, target) {
-    if (this.phase !== 'reunion-vote' || !p.alive) return;
+    if (this.phase !== 'reunion-vote' || !p.alive || this.votes.has(p.id)) return;
     if (target !== 'skip' && !(this.players.get(target)?.alive)) return;
     this.votes.set(p.id, target);
     this.net.toAll({ t: 'votes', votes: [...this.votes.entries()] });

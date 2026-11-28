@@ -1,0 +1,372 @@
+{
+ "chaumiere-a": {
+  "w": 370,
+  "h": 269,
+  "foot": 255,
+  "wins": [
+   [
+    111,
+    159,
+    23,
+    21
+   ],
+   [
+    135,
+    159,
+    23,
+    21
+   ],
+   [
+    111,
+    181,
+    23,
+    22
+   ],
+   [
+    135,
+    181,
+    23,
+    22
+   ]
+  ],
+  "night": true
+ },
+ "chaumiere-b": {
+  "w": 305,
+  "h": 371,
+  "foot": 360,
+  "wins": [
+   [
+    160,
+    132,
+    22,
+    42
+   ],
+   [
+    183,
+    132,
+    21,
+    42
+   ],
+   [
+    88,
+    246,
+    20,
+    21
+   ],
+   [
+    109,
+    246,
+    21,
+    21
+   ],
+   [
+    88,
+    268,
+    20,
+    22
+   ],
+   [
+    109,
+    268,
+    21,
+    22
+   ]
+  ],
+  "night": true
+ },
+ "chaumiere-c": {
+  "w": 435,
+  "h": 316,
+  "foot": 305,
+  "wins": [
+   [
+    175,
+    190,
+    45,
+    22
+   ],
+   [
+    96,
+    191,
+    46,
+    44
+   ],
+   [
+    176,
+    213,
+    21,
+    22
+   ],
+   [
+    198,
+    213,
+    22,
+    22
+   ]
+  ],
+  "night": true
+ },
+ "halle": {
+  "w": 536,
+  "h": 277,
+  "foot": 264,
+  "wins": [
+   [
+    132,
+    152,
+    36,
+    42
+   ],
+   [
+    364,
+    152,
+    38,
+    42
+   ],
+   [
+    422,
+    152,
+    38,
+    42
+   ],
+   [
+    77,
+    153,
+    37,
+    41
+   ]
+  ],
+  "night": true
+ },
+ "moulin": {
+  "w": 379,
+  "h": 387,
+  "foot": 375,
+  "wins": [
+   [
+    215,
+    101,
+    30,
+    34
+   ],
+   [
+    129,
+    113,
+    36,
+    36
+   ],
+   [
+    85,
+    250,
+    37,
+    40
+   ]
+  ],
+  "night": true
+ },
+ "herboristerie": {
+  "w": 416,
+  "h": 287,
+  "foot": 274,
+  "wins": [
+   [
+    84,
+    167,
+    41,
+    21
+   ],
+   [
+    84,
+    189,
+    41,
+    21
+   ]
+  ],
+  "night": true
+ },
+ "remise": {
+  "w": 357,
+  "h": 251,
+  "foot": 239,
+  "wins": [],
+  "night": true
+ },
+ "puits": {
+  "w": 304,
+  "h": 275,
+  "foot": 262,
+  "wins": [],
+  "night": true
+ },
+ "cloche": {
+  "w": 290,
+  "h": 284,
+  "foot": 274,
+  "wins": [],
+  "night": true
+ },
+ "pont": {
+  "w": 465,
+  "h": 228,
+  "foot": 217,
+  "wins": [],
+  "night": true
+ },
+ "sapin-l": {
+  "w": 251,
+  "h": 302,
+  "foot": 296,
+  "night": true
+ },
+ "sapin-s": {
+  "w": 202,
+  "h": 266,
+  "foot": 260,
+  "night": true
+ },
+ "pin-l": {
+  "w": 217,
+  "h": 301,
+  "foot": 295,
+  "night": true
+ },
+ "pin-s": {
+  "w": 166,
+  "h": 257,
+  "foot": 251,
+  "night": true
+ },
+ "chene-l": {
+  "w": 308,
+  "h": 299,
+  "foot": 293,
+  "night": true
+ },
+ "chene-s": {
+  "w": 203,
+  "h": 238,
+  "foot": 232,
+  "night": true
+ },
+ "bouleau-l": {
+  "w": 250,
+  "h": 298,
+  "foot": 292,
+  "night": true
+ },
+ "bouleau-s": {
+  "w": 192,
+  "h": 241,
+  "foot": 235,
+  "night": true
+ },
+ "buisson-baies": {
+  "w": 276,
+  "h": 189,
+  "foot": 183,
+  "night": true
+ },
+ "buisson-fleurs": {
+  "w": 284,
+  "h": 187,
+  "foot": 181,
+  "night": true
+ },
+ "fougere": {
+  "w": 290,
+  "h": 188,
+  "foot": 182,
+  "night": true
+ },
+ "cloture-rondins": {
+  "w": 340,
+  "h": 163,
+  "foot": 157,
+  "night": true
+ },
+ "palissade": {
+  "w": 322,
+  "h": 165,
+  "foot": 159,
+  "night": true
+ },
+ "cloture-tressee": {
+  "w": 343,
+  "h": 161,
+  "foot": 155,
+  "night": true
+ },
+ "rocher-l": {
+  "w": 199,
+  "h": 143,
+  "foot": 137,
+  "night": true
+ },
+ "rocher-s": {
+  "w": 142,
+  "h": 109,
+  "foot": 103,
+  "night": true
+ },
+ "souche-l": {
+  "w": 200,
+  "h": 140,
+  "foot": 134,
+  "night": true
+ },
+ "souche-s": {
+  "w": 154,
+  "h": 107,
+  "foot": 101,
+  "night": true
+ },
+ "meule-l": {
+  "w": 181,
+  "h": 165,
+  "foot": 161,
+  "night": true
+ },
+ "meule-s": {
+  "w": 133,
+  "h": 119,
+  "foot": 115,
+  "night": true
+ },
+ "panier-l": {
+  "w": 159,
+  "h": 170,
+  "foot": 164,
+  "night": true
+ },
+ "panier-s": {
+  "w": 127,
+  "h": 134,
+  "foot": 128,
+  "night": true
+ },
+ "fagot-l": {
+  "w": 212,
+  "h": 148,
+  "foot": 142,
+  "night": true
+ },
+ "fagot-s": {
+  "w": 161,
+  "h": 124,
+  "foot": 118,
+  "night": true
+ },
+ "tonneau-l": {
+  "w": 154,
+  "h": 171,
+  "foot": 165,
+  "night": true
+ },
+ "tonneau-s": {
+  "w": 121,
+  "h": 139,
+  "foot": 133,
+  "night": true
+ }
+}

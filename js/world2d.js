@@ -1,33 +1,75 @@
-// Le village en 2D : positions en pixels de l'image du décor (1672 × 941).
-// Partagé par l'hôte (règles, bots) et par l'affichage.
+// Le grand village : collisions, lieux, positions de départ (pixels du monde).
+// Partagé par l'hôte (règles, bots) et par l'affichage. Les données viennent de carte.js (tools/carte.py).
+import { CARTE } from './carte.js';
 
-export const MAP = { w: 1672, h: 941 };
-export const BOUNDS = { x0: 30, x1: 1640, y0: 125, y1: 812 };
+export const MAP = { w: CARTE.W, h: CARTE.H };
+const BY = Object.fromEntries(CARTE.buildings.map((b) => [b.id, b]));
+export const BUILDINGS = BY;
 
-// Chaumières : emprise au sol (pour bloquer), porte, fenêtre (lueur quand quelqu'un est dedans).
-export const HOUSES = [
-  { rect: [284, 232, 566, 300], door: { x: 478, z: 312 }, win: [366, 232] },
-  { rect: [1128, 234, 1416, 302], door: { x: 1320, z: 314 }, win: [1208, 232] },
-  { rect: [95, 724, 392, 794], door: { x: 300, z: 806 }, win: [180, 720] },
-  { rect: [1288, 724, 1584, 794], door: { x: 1490, z: 806 }, win: [1368, 720] },
-];
-
-export const WELL = { x: 829, z: 522, rx: 104, rz: 38 };
-// L'alerte se donne au puits ; les réunions se tiennent tout autour.
-export const BELL = { x: 829, z: 585 };
-export const PLACE = { x: 829, z: 560 };
-
-// Troncs des sapins [x, y, rayon]
-const TREES = [[134, 299, 34], [1558, 327, 34], [1029, 251, 34], [681, 250, 34], [108, 501, 34], [1608, 539, 26]];
+// Chaumières (on peut y entrer) : porte et emprise
+export const HOUSES = CARTE.houses.map((id) => ({ id, door: { ...BY[id].door }, b: BY[id] }));
+export const PLACE = { x: CARTE.place.x, z: CARTE.place.z };
+export const WELL = { x: BY.puits.x, z: BY.puits.z };
+export const BELL = { x: CARTE.spots.cloche.x, z: CARTE.spots.cloche.z };
+export const HALL = { ...BY.halle.door };
+export const SPOTS = CARTE.spots;
 
 export const SPEED = 230; // pixels par seconde
-export const RANGE = { kill: 75, report: 95, house: 50, bell: 140 };
+export const RANGE = { kill: 78, report: 100, house: 60, bell: 120 };
+
+// ---------- rivière ----------
+const RP = CARTE.river.pts;
+export function riverX(z) {
+  const i = Math.max(0, Math.min(RP.length - 2, Math.floor((z - RP[0][1]) / 40)));
+  const [x0, z0] = RP[i], [x1, z1] = RP[i + 1];
+  return x0 + (x1 - x0) * ((z - z0) / (z1 - z0));
+}
+const DECK = CARTE.bridge.deck;
+export const onBridge = (x, z) => x > DECK[0] && x < DECK[2] && z > DECK[1] && z < DECK[3];
+
+// ---------- forêt : bordure + clairières ----------
+const EDGE = CARTE.edge;
+function insideEdge(x, z) {
+  let c = false;
+  for (let i = 0, j = EDGE.length - 1; i < EDGE.length; j = i++) {
+    const [xi, zi] = EDGE[i], [xj, zj] = EDGE[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+const inClearing = (x, z) => CARTE.clearings.some((c) => ((x - c.x) / c.rx) ** 2 + ((z - c.z) / c.rz) ** 2 < 1);
+export const walkableGround = (x, z) => insideEdge(x, z) || inClearing(x, z);
+
+// ---------- obstacles (grille pour aller vite) ----------
+const CELL = 200;
+const grid = new Map();
+const add = (o) => {
+  for (let gx = Math.floor(o.x0 / CELL); gx <= Math.floor(o.x1 / CELL); gx++)
+    for (let gz = Math.floor(o.z0 / CELL); gz <= Math.floor(o.z1 / CELL); gz++) {
+      const k = gx + ',' + gz;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(o);
+    }
+};
+for (const b of CARTE.buildings) {
+  for (const r of b.rects || [b.rect]) add({ t: 'r', x0: r[0], z0: r[1], x1: r[2], z1: r[3] });
+}
+for (const p of CARTE.props) {
+  if (!p.solid) continue;
+  if (p.solid === 'tronc') add({ t: 'e', cx: p.x, cz: p.z - 4, rx: 20 * p.s, rz: 10 * p.s, x0: p.x - 30, z0: p.z - 20, x1: p.x + 30, z1: p.z + 10 });
+  else if (p.solid === 'petit') { const rx = 26 * p.s + 10; add({ t: 'e', cx: p.x, cz: p.z - 8, rx, rz: 14, x0: p.x - rx, z0: p.z - 24, x1: p.x + rx, z1: p.z + 8 }); }
+  else if (p.solid === 'barriere') { const hw = 165 * p.s; add({ t: 'r', x0: p.x - hw, z0: p.z - 18, x1: p.x + hw, z1: p.z - 2 }); }
+}
 
 export function blocked(x, z) {
-  if (x < BOUNDS.x0 || x > BOUNDS.x1 || z < BOUNDS.y0 || z > BOUNDS.y1) return true;
-  if (((x - WELL.x) / WELL.rx) ** 2 + ((z - WELL.z) / WELL.rz) ** 2 < 1) return true;
-  for (const h of HOUSES) { const [x0, y0, x1, y1] = h.rect; if (x > x0 && x < x1 && z > y0 && z < y1) return true; }
-  for (const [tx, tz, r] of TREES) if (((x - tx) / r) ** 2 + ((z - tz) / 14) ** 2 < 1) return true;
+  if (x < 20 || z < 20 || x > MAP.w - 20 || z > MAP.h - 20) return true;
+  if (!walkableGround(x, z)) return true;
+  if (Math.abs(x - riverX(z)) < CARTE.river.hw + 8 && !onBridge(x, z)) return true;
+  const cell = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  if (cell) for (const o of cell) {
+    if (o.t === 'r') { if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1) return true; }
+    else if (((x - o.cx) / o.rx) ** 2 + ((z - o.cz) / o.rz) ** 2 < 1) return true;
+  }
   return false;
 }
 
@@ -43,19 +85,18 @@ export function step(x, z, dx, dz) {
 // Places autour du puits pour la réunion.
 export function meetingSpot(i, n) {
   const a = (i / n) * Math.PI * 2 + Math.PI / 2;
-  let r = 1;
-  let x, z;
+  let r = 1, x, z;
   do {
-    x = PLACE.x + Math.cos(a) * 230 * r;
-    z = WELL.z + 20 + Math.sin(a) * 125 * r;
-    r += 0.12;
+    x = PLACE.x + Math.cos(a) * 250 * r;
+    z = PLACE.z + 10 + Math.sin(a) * 150 * r;
+    r += 0.1;
   } while (blocked(x, z) && r < 3);
   return { x, z };
 }
 
 export function randomSpot() {
-  let x, z;
-  do { x = 80 + Math.random() * 1510; z = 320 + Math.random() * 480; } while (blocked(x, z));
+  let x, z, n = 0;
+  do { x = 300 + Math.random() * 2600; z = 350 + Math.random() * 1650; n++; } while ((blocked(x, z) || blocked(x, z + 30)) && n < 200);
   return { x, z };
 }
 
@@ -63,4 +104,12 @@ export function randomSpot() {
 export function dirFrom(dx, dz) {
   const a = Math.atan2(dx, dz);
   return ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+// Où se trouve un point, en mots (pour orienter les joueurs)
+export function describe(x, z) {
+  const ns = z < PLACE.z - 250 ? 'nord' : z > PLACE.z + 250 ? 'sud' : '';
+  const ew = x < PLACE.x - 350 ? 'ouest' : x > PLACE.x + 350 ? 'est' : '';
+  if (!ns && !ew) return 'près de la place';
+  return 'au ' + (ns && ew ? `${ns}-${ew}` : ns || ew) + ' de la place';
 }

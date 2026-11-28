@@ -1,19 +1,59 @@
-// Affichage 2D du village : décor dessiné, éléments découpés triés par profondeur,
-// villageois en planches 8 directions, lanterne tenue à la main, nuit percée par les lanternes.
+// Affichage 2D du grand village : sol en papier découpé, bâtiments et arbres triés par profondeur,
+// villageois en planches 8 directions, cycle de lumière (aube, plein jour, heure dorée, crépuscule, nuit),
+// ombres qui tournent avec le soleil, lune et son halo, lanternes, fenêtres, loup-garou.
+import { CARTE } from './carte.js';
 import { MAP, HOUSES } from './world2d.js';
 
 const BASE = document.documentElement.dataset.base || '';
 const CELL = 192, PIVOT_X = 96, PIVOT_Y = 171;   // planches réduites à 192 px
-const K = 0.74;                                   // taille des personnages dans le décor
-const S = (CELL / 256) * K;                       // passage des mesures des planches (256 px) au décor
+const K = 0.86;                                   // taille des personnages dans le décor
+const S = (CELL / 256) * K;
 const ANIMS = { repos: { cols: 4, dur: [520, 120, 520, 110] }, marche: { cols: 8, dur: [95, 95, 95, 95, 95, 95, 95, 95] } };
-
-// Main qui tient la lanterne, par direction (mesures des planches : épaule en x, main à y = 147)
 const HAND_X = [15.8, 16, 5, 13.7, 15.4, -13, -4.3, -15.9];
 const HAND_Y = 228 - 147;
-const BEHIND = [false, false, false, true, true, true, false, false]; // de dos, la lanterne passe derrière le corps
+const BEHIND = [false, false, false, true, true, true, false, false];
+const LIT_ALWAYS = new Set(['halle', 'moulin', 'herboristerie']);
 
-const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = BASE + src; });
+const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + src; });
+const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+// ---------------- Ambiances : la lumière raconte l'heure ----------------
+// heure, nuit (planches de nuit), teinte multipliée, obscurité, lueur d'horizon, force, ombres, brume, poussières, lucioles, rayons
+const KEYS = [
+  [0.0, 1.0, '#9890d6', 0.56, '#3a2f7a', 0.0, 0.10, 0.0, 0.0, 1.0, 0.0],
+  [4.4, 1.0, '#9890d6', 0.56, '#3a2f7a', 0.0, 0.10, 0.15, 0.0, 0.8, 0.0],
+  [5.3, 0.8, '#b9a6d8', 0.42, '#d98a9a', 0.25, 0.06, 0.55, 0.0, 0.3, 0.0],
+  [6.2, 0.22, '#f8c4bc', 0.06, '#ff9f7a', 0.5, 0.14, 0.7, 0.2, 0.0, 0.75],
+  [7.6, 0.04, '#fff0dc', 0.0, '#ffd9a0', 0.2, 0.22, 0.3, 0.6, 0.0, 0.55],
+  [10.0, 0.0, '#ffffff', 0.0, '#fff6d8', 0.04, 0.25, 0.0, 0.5, 0.0, 0.3],
+  [15.5, 0.0, '#fff8ee', 0.0, '#ffe6b0', 0.08, 0.25, 0.0, 0.5, 0.0, 0.35],
+  [17.6, 0.0, '#ffd096', 0.0, '#ffa050', 0.38, 0.28, 0.0, 0.75, 0.0, 0.85],
+  [19.0, 0.25, '#f2a48e', 0.10, '#ff7f5a', 0.42, 0.2, 0.0, 0.3, 0.45, 0.85],
+  [20.0, 0.65, '#b98ab8', 0.36, '#c45e86', 0.3, 0.08, 0.1, 0.0, 0.85, 0.2],
+  [21.0, 1.0, '#9890d6', 0.56, '#3a2f7a', 0.0, 0.10, 0.0, 0.0, 1.0, 0.0],
+  [24.0, 1.0, '#9890d6', 0.56, '#3a2f7a', 0.0, 0.10, 0.0, 0.0, 1.0, 0.0],
+].map((k) => [k[0], k[1], hex(k[2]), k[3], hex(k[4]), ...k.slice(5)]);
+
+export function ambiance(h) {
+  h = ((h % 24) + 24) % 24;
+  let i = 0;
+  while (i < KEYS.length - 2 && KEYS[i + 1][0] <= h) i++;
+  const a = KEYS[i], b = KEYS[i + 1], f = smooth(0, 1, (h - a[0]) / (b[0] - a[0]));
+  const L = (j) => a[j] + (b[j] - a[j]) * f;
+  // soleil : de l'est (matin) à l'ouest (soir) ; lune : de 19 h 30 à 5 h 30
+  const sunP = clamp01((h - 6) / 14);
+  const mh = (h - 19.5 + 24) % 24;
+  const moonP = clamp01(mh / 10);
+  const moon = mh < 10 ? smooth(0, 0.6, mh) * smooth(10, 9.2, mh) : 0;
+  return {
+    h, n: L(1), grade: mix(a[2], b[2], f), dark: L(3), horizon: mix(a[4], b[4], f), hA: L(5),
+    shadowA: L(6), mist: L(7), motes: L(8), fireflies: L(9), rays: L(10),
+    sunP, sunK: (sunP - 0.5) * 2.6, moon, moonP,
+  };
+}
 
 export class Renderer2D {
   constructor(canvas) {
@@ -22,7 +62,14 @@ export class Renderer2D {
     this.dark = document.createElement('canvas');
     this.dctx = this.dark.getContext('2d');
     this.anim = new Map();
+    this.wolfFx = new Map();     // id -> { on, t, face }
+    this.parts = [];             // confettis, éclats
+    this.paws = [];              // empreintes de loup
+    this.lastPaw = new Map();
     this.camX = MAP.w / 2; this.camY = MAP.h / 2; this.zoom = 0;
+    this.motes = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random(), p: Math.random() * 6 }));
+    this.flies = Array.from({ length: 34 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6, s: 0.6 + Math.random() * 0.8 }));
+    this.stars = Array.from({ length: 36 }, () => ({ x: Math.random(), y: Math.random() * 0.22, p: Math.random() * 6, s: Math.random() }));
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -30,18 +77,87 @@ export class Renderer2D {
   async load() {
     if (this.ready) return this.ready;
     this.ready = (async () => {
-      const decor = await (await fetch(BASE + 'assets/village/decor.json')).json();
-      this.villagers = await (await fetch(BASE + 'assets/sprites/villagers.json')).json();
-      [this.bgDay, this.bgNight] = await Promise.all([load('assets/village/fond-jour.webp'), load('assets/village/fond-nuit.webp')]);
-      this.occluders = await Promise.all(decor.occluders.map(async (o) => ({
-        ...o, day: await load(`assets/village/${o.name}-jour.webp`), night: await load(`assets/village/${o.name}-nuit.webp`),
-      })));
+      const [villagers, meta] = await Promise.all([
+        fetch(BASE + 'assets/sprites/villagers.json').then((r) => r.json()),
+        fetch(BASE + 'assets/monde/meta.json').then((r) => r.json()),
+      ]);
+      this.villagers = villagers; this.meta = meta;
+      // sol en tuiles de 800 px
+      this.tiles = [];
+      const jobs = [];
+      for (let ty = 0; ty * 800 < MAP.h; ty++) for (let tx = 0; tx * 800 < MAP.w; tx++) {
+        const t = { x: tx * 800, y: ty * 800 };
+        this.tiles.push(t);
+        jobs.push(load(`assets/monde/sol-jour-${tx}-${ty}.webp`).then((i) => { t.day = i; }));
+        jobs.push(load(`assets/monde/sol-nuit-${tx}-${ty}.webp`).then((i) => { t.night = i; }));
+      }
+      // éléments découpés
+      const kinds = new Set([...CARTE.buildings.map((b) => b.kind), ...CARTE.props.map((p) => p.kind), 'pont']);
+      this.img = {};
+      for (const k of kinds) {
+        const o = (this.img[k] = {});
+        jobs.push(load(`assets/monde/${k}-jour.webp`).then((i) => { o.day = i; }));
+        jobs.push(load(`assets/monde/${k}-nuit.webp`).then((i) => { o.night = i; }));
+        if (meta[k]?.wins?.length) jobs.push(load(`assets/monde/${k}-vitres.webp`).then((i) => { o.glass = i; }));
+      }
       this.sheets = {};
-      await Promise.all(this.villagers.map(async (v) => {
-        this.sheets[v.id] = { repos: await load(`assets/sprites/${v.id}/repos.webp`), marche: await load(`assets/sprites/${v.id}/marche.webp`) };
-      }));
+      for (const v of villagers) {
+        const o = (this.sheets[v.id] = {});
+        jobs.push(load(`assets/sprites/${v.id}/repos.webp`).then((i) => { o.repos = i; }));
+        jobs.push(load(`assets/sprites/${v.id}/marche.webp`).then((i) => { o.marche = i; }));
+      }
+      jobs.push(load('assets/ui/loup-debout.webp').then((i) => { this.wolfStand = i; }));
+      jobs.push(load('assets/ui/loup-quatre.webp').then((i) => { this.wolfRun = i; }));
+      jobs.push(load('assets/ui/ico-porte.webp').then((i) => { this.icoDoor = i; }));
+      await Promise.all(jobs);
+      this.buildStatics();
+      this.moonImg = this.makeMoon(160);
     })();
     return this.ready;
+  }
+
+  buildStatics() {
+    const st = [];
+    const meta = this.meta;
+    const houseIdx = new Map(HOUSES.map((h, i) => [h.id, i]));
+    for (const b of CARTE.buildings) {
+      const m = meta[b.kind];
+      st.push({ ...b, im: this.img[b.kind], w: m.w * b.s, h: m.h * b.s, foot: m.foot * b.s, base: b.z - 10, solid: true, tall: true, wins: m.wins || [], house: houseIdx.get(b.id) });
+    }
+    const p = CARTE.bridge, pm = meta.pont;
+    st.push({ ...p, kind: 'pont', im: this.img.pont, w: pm.w, h: pm.h, foot: pm.foot, base: -1e6, wins: [] });
+    for (const q of CARTE.props) {
+      const m = meta[q.kind];
+      const tree = /sapin|pin|chene|bouleau/.test(q.kind);
+      st.push({ ...q, im: this.img[q.kind], w: m.w * q.s, h: m.h * q.s, foot: m.foot * q.s, base: q.z - (tree ? 6 : 4), tall: tree || /buisson|fougere/.test(q.kind), wins: [] });
+    }
+    this.statics = st;
+    // silhouettes pour les ombres portées
+    this.sil = {};
+    for (const k of Object.keys(this.img)) {
+      const i = this.img[k].day; if (!i) continue;
+      const c = document.createElement('canvas'); c.width = i.width; c.height = i.height;
+      const x = c.getContext('2d'); x.drawImage(i, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#2a1d3f'; x.fillRect(0, 0, c.width, c.height);
+      this.sil[k] = c;
+    }
+  }
+
+  makeMoon(r) {
+    const pad = r * 0.9, c = document.createElement('canvas');
+    c.width = c.height = (r + pad) * 2;
+    const x = c.getContext('2d'), m = r + pad;
+    // croissant découpé, crème, bord lumineux
+    const cr = document.createElement('canvas'); cr.width = cr.height = r * 2 + 4;
+    const y = cr.getContext('2d');
+    y.fillStyle = '#fae8c4'; y.beginPath(); y.arc(r + 2, r + 2, r, 0, Math.PI * 2); y.fill();
+    y.fillStyle = 'rgba(214, 190, 160, 0.55)';
+    for (const [dx, dy, rr] of [[-0.3, -0.2, 0.16], [0.1, 0.35, 0.12], [-0.45, 0.3, 0.09], [0.25, -0.45, 0.07]]) { y.beginPath(); y.arc(r + 2 + dx * r, r + 2 + dy * r, rr * r, 0, Math.PI * 2); y.fill(); }
+    y.globalCompositeOperation = 'destination-out';
+    y.beginPath(); y.arc(r + 2 + r * 0.55, r + 2 - r * 0.28, r * 0.86, 0, Math.PI * 2); y.fill();
+    x.shadowColor = 'rgba(255, 236, 200, 0.95)'; x.shadowBlur = r * 0.45;
+    x.drawImage(cr, m - r - 2, m - r - 2);
+    x.shadowBlur = r * 0.2; x.drawImage(cr, m - r - 2, m - r - 2);
+    return c;
   }
 
   skinId(i) { return this.villagers[(i || 0) % this.villagers.length].id; }
@@ -54,7 +170,6 @@ export class Renderer2D {
     this.dpr = dpr;
   }
 
-  // Animation d'un personnage (repos / marche), avancée à chaque image.
   tick(id, moving, dt) {
     let a = this.anim.get(id);
     if (!a) { a = { anim: 'repos', frame: 0, t: 0 }; this.anim.set(id, a); }
@@ -73,13 +188,10 @@ export class Renderer2D {
     return [w.x + HAND_X[w.dir] * S + swing * 7 * prof * (w.dir >= 4 ? -1 : 1), w.z - HAND_Y * S + Math.abs(swing) * 1.5];
   }
 
-  lightPos(w) { const [hx, hz] = this.handPos(w); return [hx, hz + 12]; }
-
   drawSprite(w, alpha = 1) {
     const a = this.anim.get(w.id) || { anim: 'repos', frame: 0 };
     const img = this.sheets[w.skin][a.anim];
-    const size = CELL * K;
-    const ctx = this.ctx;
+    const size = CELL * K, ctx = this.ctx;
     ctx.globalAlpha = alpha;
     ctx.drawImage(img, a.frame * CELL, w.dir * CELL, CELL, CELL, w.x - PIVOT_X * K, w.z - PIVOT_Y * K, size, size);
     ctx.globalAlpha = 1;
@@ -88,30 +200,29 @@ export class Renderer2D {
   drawLantern(w, t) {
     const [hx, hz] = this.handPos(w);
     const a = this.anim.get(w.id);
-    const sw = Math.sin(t * (a && a.anim === 'marche' ? 9 : 2)) * (a && a.anim === 'marche' ? 0.22 : 0.05);
+    const walk = a && a.anim === 'marche';
+    const sw = Math.sin(t * (walk ? 9 : 2)) * (walk ? 0.22 : 0.05);
     const ctx = this.ctx;
-    ctx.save();
-    ctx.translate(hx, hz);
-    ctx.rotate(sw);
-    ctx.strokeStyle = '#3e3229'; ctx.lineWidth = 1.6;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 3); ctx.stroke();               // anse dans la main
+    ctx.save(); ctx.translate(hx, hz); ctx.rotate(sw);
+    ctx.strokeStyle = '#3a2a2a'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, 3); ctx.stroke();
     ctx.beginPath(); ctx.arc(0, 5, 3.2, Math.PI, 0); ctx.stroke();
-    ctx.fillStyle = '#5a4a3a';
-    ctx.beginPath(); ctx.moveTo(-6, 5); ctx.lineTo(6, 5); ctx.lineTo(4, 8); ctx.lineTo(-4, 8); ctx.fill(); // chapeau
-    ctx.beginPath(); ctx.roundRect(-5.5, 8, 11, 14, 3); ctx.fill();
-    ctx.fillStyle = w.lanternLit ? '#ffd37a' : '#6b5b4b';
-    ctx.beginPath(); ctx.roundRect(-3.5, 10, 7, 10, 2); ctx.fill();
+    ctx.fillStyle = '#6b2f3a';
+    ctx.beginPath(); ctx.moveTo(-6.5, 5); ctx.lineTo(6.5, 5); ctx.lineTo(4, 8.5); ctx.lineTo(-4, 8.5); ctx.fill();
+    ctx.fillStyle = '#4a2a35'; ctx.beginPath(); ctx.roundRect(-5.5, 8, 11, 14, 2.5); ctx.fill();
+    ctx.fillStyle = w.lanternLit ? '#ffbf62' : '#5d4a5a';
+    ctx.beginPath(); ctx.roundRect(-3.6, 10, 7.2, 10, 2); ctx.fill();
+    if (w.lanternLit) { ctx.fillStyle = '#fae8c4'; ctx.beginPath(); ctx.ellipse(0, 16, 1.8, 3, 0, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
 
   drawCorpse(b) {
-    const ctx = this.ctx;
-    const img = this.sheets[b.skin].repos;
-    const size = CELL * K;
-    ctx.save();
-    ctx.translate(b.x, b.z);
-    ctx.fillStyle = 'rgba(20, 12, 40, 0.3)';
-    ctx.beginPath(); ctx.ellipse(0, 0, 52, 14, 0, 0, Math.PI * 2); ctx.fill();
+    const ctx = this.ctx, img = this.sheets[b.skin].repos, size = CELL * K;
+    ctx.save(); ctx.translate(b.x, b.z);
+    ctx.fillStyle = 'rgba(40, 14, 40, 0.32)';
+    ctx.beginPath(); ctx.ellipse(0, 0, 54, 15, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(137, 55, 72, 0.55)';
+    ctx.beginPath(); ctx.ellipse(18, 4, 24, 8, 0.2, 0, Math.PI * 2); ctx.fill();
     ctx.rotate(-Math.PI / 2);
     ctx.filter = 'saturate(0.4) brightness(0.8)';
     ctx.drawImage(img, 0, 0, CELL, CELL, -PIVOT_X * K - 8, -PIVOT_Y * K + 12, size, size);
@@ -119,113 +230,481 @@ export class Renderer2D {
     ctx.restore();
   }
 
-  // view : { walkers, bodies, nightF, focus, pull, myId, lightR, litHouses:Set, labels:fn, t, dt }
+  // ---------- loup-garou ----------
+  wolfDims(moving) {
+    const img = moving ? this.wolfRun : this.wolfStand;
+    const H = moving ? 120 : 188;
+    const s = H / img.height;
+    return { img, s, w: img.width * s, h: H, fx: moving ? 0.45 : 0.63, eye: moving ? [0.875, 0.48] : [0.77, 0.12] };
+  }
+  drawWolf(w, t) {
+    const fx = this.wolfFx.get(w.id);
+    const d = this.wolfDims(w.moving);
+    const face = fx.face;
+    const grow = clamp01((t - fx.t) / 0.35);
+    const pop = grow < 1 ? 0.55 + 0.45 * (1 - (1 - grow) ** 3) + Math.sin(grow * Math.PI) * 0.12 : 1;
+    const bob = w.moving ? -Math.abs(Math.sin(t * 13)) * 9 : Math.sin(t * 2.4) * 2;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(w.x, w.z + bob);
+    ctx.scale(face * pop, pop * (w.moving ? 1 : 1 + Math.sin(t * 2.4) * 0.015));
+    if (w.moving) ctx.rotate(Math.sin(t * 13) * 0.05);
+    ctx.drawImage(d.img, -d.w * d.fx, -d.h, d.w, d.h);
+    ctx.restore();
+    const rim = { x: w.x, z: w.z + bob, sx: face * pop, sy: pop, d, rot: w.moving ? Math.sin(t * 13) * 0.05 : 0, age: t - fx.t };
+    return { rim, ex: w.x + face * (d.eye[0] - d.fx) * d.w * pop, ez: w.z + bob - d.h * (1 - d.eye[1]) * pop };
+  }
+  burst(x, z, n, cols) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 240;
+      this.parts.push({ x, z: z - 60, vx: Math.cos(a) * v, vz: Math.sin(a) * v * 0.7 - 120, r: Math.random() * 6, vr: (Math.random() - 0.5) * 14, s: 4 + Math.random() * 7, life: 0.9 + Math.random() * 0.6, t: 0, c: cols[i % cols.length] });
+    }
+  }
+
+  // view : { walkers, bodies, amb, focus, pull, myId, litHouses:Set, t, dt, meDead, lightR, homeIdx, compass }
   draw(v) {
     const { ctx, cv } = this;
-    const fit = Math.max(cv.width / MAP.w, cv.height / MAP.h);
-    const normal = (this.W < this.H ? Math.max(this.W / 520, this.H / 941) : Math.max(this.W / 1050, this.H / 620)) * this.dpr;
-    const scale = normal + (fit - normal) * v.pull;
-    const vw = cv.width / scale, vh = cv.height / scale;
-    const fx = v.focus.x + (MAP.w / 2 - v.focus.x) * v.pull, fz = v.focus.z - 40 + (MAP.h / 2 - v.focus.z + 40) * v.pull;
+    const A = v.amb, n = A.n, t = v.t, dt = v.dt;
+    const W = cv.width, H = cv.height;
+    // ---------- caméra
+    const normal = (this.W < this.H ? Math.max(this.W / 560, this.H / 980) : Math.max(this.W / 1100, this.H / 650)) * this.dpr;
+    const far = Math.max(W / 2000, H / 1400);
+    const scale = normal + (far - normal) * v.pull;
+    const vw = W / scale, vh = H / scale;
+    const fx = v.focus.x, fz = v.focus.z - 40;
     const tx = Math.max(vw / 2, Math.min(MAP.w - vw / 2, fx));
     const ty = Math.max(vh / 2, Math.min(MAP.h - vh / 2, fz));
     if (!this.zoom) { this.camX = tx; this.camY = ty; this.zoom = 1; }
-    this.camX += (tx - this.camX) * Math.min(1, v.dt * 6);
-    this.camY += (ty - this.camY) * Math.min(1, v.dt * 6);
+    this.camX += (tx - this.camX) * Math.min(1, dt * 6);
+    this.camY += (ty - this.camY) * Math.min(1, dt * 6);
     const ox = Math.max(0, Math.min(MAP.w - vw, this.camX - vw / 2)), oy = Math.max(0, Math.min(MAP.h - vh, this.camY - vh / 2));
     const world = () => ctx.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
-    const n = v.nightF, t = v.t;
+    const toScreen = (x, z) => [(x - ox) * scale, (z - oy) * scale];
+    const inView = (x0, y0, x1, y1) => x1 > ox && x0 < ox + vw && y1 > oy && y0 < oy + vh;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#1b1440'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = '#245754'; ctx.fillRect(0, 0, W, H);
     world();
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(this.bgDay, 0, 0);
-    if (n > 0.01) { ctx.globalAlpha = n; ctx.drawImage(this.bgNight, 0, 0); ctx.globalAlpha = 1; }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
 
+    // ---------- sol
+    for (const tl of this.tiles) {
+      if (!inView(tl.x, tl.y, tl.x + 800, tl.y + 800)) continue;
+      if (n < 0.99 && tl.day) ctx.drawImage(tl.day, tl.x, tl.y);
+      if (n > 0.01 && tl.night) { ctx.globalAlpha = n; ctx.drawImage(tl.night, tl.x, tl.y); ctx.globalAlpha = 1; }
+    }
+    // empreintes
+    this.paws = this.paws.filter((p) => t - p.t < 50);
+    for (const p of this.paws) {
+      if (!inView(p.x - 10, p.z - 10, p.x + 10, p.z + 10)) continue;
+      ctx.save(); ctx.translate(p.x, p.z); ctx.rotate(p.a); ctx.scale(1, 0.7);
+      ctx.globalAlpha = 0.55 * (1 - (t - p.t) / 50);
+      ctx.fillStyle = '#3a1f4a';
+      ctx.beginPath(); ctx.ellipse(0, 3, 6, 5, 0, 0, Math.PI * 2); ctx.fill();
+      for (const [dx, dy] of [[-6, -5], [-2, -8], [2, -8], [6, -5]]) { ctx.beginPath(); ctx.ellipse(dx, dy, 2, 2.6, 0, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
     for (const b of v.bodies) this.drawCorpse(b);
 
-    const night = n > 0.5;
-    const items = [
-      ...this.occluders.map((o) => ({ y: o.base, draw: () => {
-        ctx.drawImage(o.day, o.x, o.y);
-        if (n > 0.01) { ctx.globalAlpha = n; ctx.drawImage(o.night, o.x, o.y); ctx.globalAlpha = 1; }
-      } })),
-      ...v.walkers.map((w) => ({ y: w.z, draw: () => {
-        if (!w.ghost) {
-          ctx.fillStyle = 'rgba(20, 12, 40, 0.28)';
-          ctx.beginPath(); ctx.ellipse(w.x, w.z, 24, 9, 0, 0, Math.PI * 2); ctx.fill();
-          if (!night && w.color) {
-            ctx.strokeStyle = w.color; ctx.lineWidth = 3; ctx.globalAlpha = 0.8;
-            ctx.beginPath(); ctx.ellipse(w.x, w.z, 30, 11, 0, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
-          }
-        }
-        const lan = night && w.lantern && !w.ghost;
-        if (lan && BEHIND[w.dir]) this.drawLantern(w, t);
-        if (w.ghost) { ctx.save(); ctx.translate(0, -14 + Math.sin(t * 2 + w.x) * 5); this.drawSprite(w, 0.42); ctx.restore(); }
-        else this.drawSprite(w);
-        if (lan && !BEHIND[w.dir]) this.drawLantern(w, t);
-      } })),
-    ].sort((a, b) => a.y - b.y);
-    for (const it of items) it.draw();
-    const me = v.walkers.find((w) => w.id === v.myId);
-    if (me && !me.ghost) this.drawSprite(me, 0.32); // sa silhouette à travers les obstacles
+    // ---------- éléments visibles
+    const vis = this.statics.filter((s) => inView(s.x - s.w / 2 - 120, s.z - s.foot - 20, s.x + s.w / 2 + 120, s.z + s.h - s.foot + 30));
+    // ombres portées : soleil le jour, lune la nuit
+    const shA = A.shadowA * (v.meDead ? 0.7 : 1);
+    if (shA > 0.01) {
+      const kx = n > 0.6 ? (A.moonP - 0.5) * -1.6 : A.sunK;
+      const kz = n > 0.6 ? 0.28 : 0.22 + Math.abs(A.sunK) * 0.06;
+      ctx.globalAlpha = shA;
+      for (const s of vis) {
+        const sil = this.sil[s.kind]; if (!sil || s.kind === 'pont') continue;
+        ctx.save();
+        ctx.transform(1, 0, -kx * 0.55, kz, s.x, s.z);
+        if (s.flip) ctx.scale(-1, 1);
+        ctx.drawImage(sil, -s.w / 2, -s.foot, s.w, s.h);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      world();
+    }
 
-    // nuit
-    if (n > 0.01) {
-      const lights = [];
-      for (const w of v.walkers) if (w.lantern && w.lanternLit && !w.ghost) { const [lx, lz] = this.lightPos(w); lights.push([lx, lz + 20, w.id === v.myId ? v.lightR : 125]); }
-      HOUSES.forEach((h, i) => { if (v.litHouses.has(i) || i === 1) lights.push([h.win[0], h.win[1] + 20, 75]); });
+    // ---------- personnages + éléments triés
+    const items = vis.map((s) => ({ y: s.base, s }));
+    for (const w of v.walkers) items.push({ y: w.z, w });
+    items.sort((a, b) => a.y - b.y);
+    const night = n > 0.5;
+    const eyes = [];
+    const unlit = (s) => s.wins.length && n > 0.02 && !(LIT_ALWAYS.has(s.kind) || (s.house !== undefined && v.litHouses.has(s.house)));
+    for (const it of items) {
+      const s = it.s;
+      if (s) {
+        ctx.save();
+        ctx.translate(s.x, s.z);
+        if (s.flip) ctx.scale(-1, 1);
+        if (n < 0.99 && s.im.day) ctx.drawImage(s.im.day, -s.w / 2, -s.foot, s.w, s.h);
+        if (n > 0.01 && s.im.night) {
+          ctx.globalAlpha = n; ctx.drawImage(s.im.night, -s.w / 2, -s.foot, s.w, s.h);
+          if (unlit(s)) {   // volets clos : vitres éteintes
+            ctx.fillStyle = '#211c4f';
+            for (const [wx, wy, ww, wh] of s.wins) { ctx.beginPath(); ctx.roundRect(-s.w / 2 + (wx - 1) * s.s, -s.foot + (wy - 1) * s.s, (ww + 2) * s.s, (wh + 2) * s.s, 2); ctx.fill(); }
+          }
+          ctx.globalAlpha = 1;
+        }
+        ctx.restore();
+        continue;
+      }
+      const w = it.w;
+      // ombre au sol, étirée par le soleil
+      if (!w.ghost) {
+        const kx = n > 0.6 ? (A.moonP - 0.5) * -1.6 : A.sunK;
+        ctx.fillStyle = `rgba(42, 29, 63, ${0.18 + shA * 0.5})`;
+        ctx.beginPath(); ctx.ellipse(w.x - kx * 14, w.z - 2, 24 + Math.abs(kx) * 10, 9, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      const fxs = this.wolfFx.get(w.id);
+      if (fxs && fxs.on) {
+        const e = this.drawWolf(w, t);
+        eyes.push(e);
+        // empreintes
+        const lp = this.lastPaw.get(w.id);
+        if (w.moving && (!lp || Math.hypot(w.x - lp.x, w.z - lp.z) > 30)) {
+          const side = lp ? -lp.side : 1;
+          const a = lp ? Math.atan2(w.z - lp.z, w.x - lp.x) + Math.PI / 2 : 0;
+          this.paws.push({ x: w.x + Math.cos(a) * 8 * side, z: w.z + Math.sin(a) * 8 * side, a, t });
+          this.lastPaw.set(w.id, { x: w.x, z: w.z, side });
+          if (this.paws.length > 400) this.paws.shift();
+        }
+        continue;
+      }
+      const lan = w.lantern && !w.ghost;
+      if (lan && BEHIND[w.dir]) this.drawLantern(w, t);
+      if (w.ghost) { ctx.save(); ctx.translate(0, -14 + Math.sin(t * 2 + w.x) * 5); this.drawSprite(w, 0.42); ctx.restore(); }
+      else this.drawSprite(w);
+      if (lan && !BEHIND[w.dir]) this.drawLantern(w, t);
+    }
+    const me = v.walkers.find((w) => w.id === v.myId);
+    if (me && !me.ghost && !this.wolfFx.get(me.id)?.on) this.drawSprite(me, 0.3);
+
+    // éclats de papier (transformation)
+    for (const p of this.parts) {
+      p.t += dt; p.x += p.vx * dt; p.z += p.vz * dt; p.vz += 420 * dt; p.vx *= 0.98; p.r += p.vr * dt;
+      ctx.save(); ctx.translate(p.x, p.z); ctx.rotate(p.r); ctx.globalAlpha = clamp01(1 - p.t / p.life);
+      ctx.fillStyle = p.c; ctx.beginPath(); ctx.moveTo(-p.s, -p.s * 0.6); ctx.lineTo(p.s, -p.s * 0.2); ctx.lineTo(-p.s * 0.2, p.s * 0.8); ctx.fill();
+      ctx.restore();
+    }
+    this.parts = this.parts.filter((p) => p.t < p.life);
+    ctx.globalAlpha = 1;
+
+    // ---------- teinte de l'heure (multipliée)
+    const g = A.grade;
+    if (g[0] + g[1] + g[2] < 762) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = `rgb(${g[0] | 0}, ${g[1] | 0}, ${g[2] | 0})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // ---------- sources de lumière
+    const lights = [];   // [x, z, rayon, type]
+    for (const w of v.walkers) {
+      if (!(w.lantern && w.lanternLit && !w.ghost) || this.wolfFx.get(w.id)?.on) continue;
+      const [lx] = this.handPos(w);
+      lights.push([lx, w.z - 8, w.id === v.myId ? v.lightR : 150, 'lan']);
+    }
+    const panes = [];
+    if (n > 0.02) for (const s of vis) {
+      if (!s.wins.length || unlit(s)) continue;
+      for (const [wx, wy, ww, wh] of s.wins) {
+        let x0 = -s.w / 2 + wx * s.s, x1 = x0 + ww * s.s;
+        if (s.flip) [x0, x1] = [-x1, -x0];
+        panes.push({ s, x0: s.x + x0, x1: s.x + x1, yb: s.z - s.foot + (wy + wh) * s.s, z: s.z });
+      }
+    }
+    const dk = A.dark * (v.meDead ? 0.6 : 1);
+    if (dk > 0.01) {
       const d = this.dctx;
       d.setTransform(1, 0, 0, 1, 0, 0);
       d.globalCompositeOperation = 'source-over';
-      d.clearRect(0, 0, this.dark.width, this.dark.height);
-      d.fillStyle = `rgba(22, 10, 52, ${(v.meDead ? 0.45 : 0.76) * n})`;
-      d.fillRect(0, 0, this.dark.width, this.dark.height);
-      d.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
+      d.clearRect(0, 0, W, H);
+      d.fillStyle = `rgba(20, 16, 54, ${dk})`;
+      d.fillRect(0, 0, W, H);
       d.globalCompositeOperation = 'destination-out';
+      // la lune éclaire un peu le côté du ciel où elle se trouve
+      if (A.moon > 0.01) {
+        const mx = W * (0.1 + 0.8 * A.moonP), my = H * 0.1;
+        const mg = d.createRadialGradient(mx, my, 0, mx, my, Math.max(W, H) * 0.75);
+        mg.addColorStop(0, `rgba(0,0,0,${0.38 * A.moon})`); mg.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = mg; d.fillRect(0, 0, W, H);
+      }
+      d.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
       for (const [lx, lz, r] of lights) {
-        const f = 0.93 + Math.sin(t * 17 + lx) * 0.04;
-        const g = d.createRadialGradient(lx, lz, 0, lx, lz, r * f);
-        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,0.75)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        d.fillStyle = g;
-        d.beginPath(); d.ellipse(lx, lz, r * f, r * f * 0.72, 0, 0, Math.PI * 2); d.fill();
+        const f = 0.95 + Math.sin(t * 17 + lx) * 0.03;
+        const gr = d.createRadialGradient(lx, lz, 0, lx, lz, r * f);
+        gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.7, 'rgba(0,0,0,0.96)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = gr;
+        d.save(); d.translate(lx, lz); d.scale(1, 0.62); d.translate(-lx, -lz);
+        d.beginPath(); d.arc(lx, lz, r * f, 0, Math.PI * 2); d.fill(); d.restore();
+      }
+      for (const p of panes) {   // trapèze de lumière devant la fenêtre
+        const gr = d.createLinearGradient(0, p.z, 0, p.z + 90);
+        gr.addColorStop(0, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = gr;
+        d.beginPath(); d.moveTo(p.x0 - 4, p.z - 4); d.lineTo(p.x1 + 4, p.z - 4); d.lineTo(p.x1 + 34, p.z + 90); d.lineTo(p.x0 - 34, p.z + 90); d.fill();
+        const gw = d.createRadialGradient((p.x0 + p.x1) / 2, p.yb - 12, 0, (p.x0 + p.x1) / 2, p.yb - 12, 55);
+        gw.addColorStop(0, 'rgba(0,0,0,0.7)'); gw.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = gw; d.beginPath(); d.arc((p.x0 + p.x1) / 2, p.yb - 12, 55, 0, Math.PI * 2); d.fill();
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.dark, 0, 0);
-      world();
-      ctx.globalCompositeOperation = 'lighter';
+    }
+
+    // ---------- lueurs (additives)
+    world();
+    ctx.globalCompositeOperation = 'lighter';
+    if (n > 0.02) {
       for (const [lx, lz, r] of lights) {
-        const g = ctx.createRadialGradient(lx, lz, 0, lx, lz, r * 0.7);
-        g.addColorStop(0, `rgba(255, 170, 70, ${0.32 * n})`); g.addColorStop(1, 'rgba(255, 140, 40, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.ellipse(lx, lz, r * 0.7, r * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+        const f = 0.94 + Math.sin(t * 13 + lz) * 0.04;
+        ctx.save(); ctx.translate(lx, lz); ctx.scale(1, 0.58);
+        let gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.85 * f);
+        gr.addColorStop(0, `rgba(255, 191, 98, ${0.5 * n})`); gr.addColorStop(0.6, `rgba(220, 140, 70, ${0.22 * n})`); gr.addColorStop(1, 'rgba(211, 111, 55, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 0.85 * f, 0, Math.PI * 2); ctx.fill();
+        gr = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.26);
+        gr.addColorStop(0, `rgba(250, 232, 196, ${0.45 * n})`); gr.addColorStop(1, 'rgba(250, 232, 196, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, r * 0.26, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      for (const w of v.walkers) {   // flamme de la lanterne
+        if (!(w.lantern && w.lanternLit && !w.ghost) || this.wolfFx.get(w.id)?.on) continue;
+        const [hx, hz] = this.handPos(w);
+        const gr = ctx.createRadialGradient(hx, hz + 15, 0, hx, hz + 15, 16);
+        gr.addColorStop(0, `rgba(255, 230, 170, ${0.8 * n})`); gr.addColorStop(1, 'rgba(255, 191, 98, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(hx, hz + 15, 16, 0, Math.PI * 2); ctx.fill();
+      }
+      for (const p of panes) {
+        const gr = ctx.createLinearGradient(0, p.z, 0, p.z + 88);
+        gr.addColorStop(0, `rgba(255, 170, 90, ${0.36 * n})`); gr.addColorStop(1, 'rgba(255, 150, 70, 0)');
+        ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.moveTo(p.x0, p.z - 2); ctx.lineTo(p.x1, p.z - 2); ctx.lineTo(p.x1 + 30, p.z + 88); ctx.lineTo(p.x0 - 30, p.z + 88); ctx.fill();
+      }
+      for (const s of vis) {   // vitres allumées
+        if (!s.im.glass || unlit(s)) continue;
+        ctx.save(); ctx.translate(s.x, s.z); if (s.flip) ctx.scale(-1, 1);
+        ctx.globalAlpha = n * (0.75 + Math.sin(t * 3 + s.x) * 0.08);
+        ctx.drawImage(s.im.glass, -s.w / 2, -s.foot, s.w, s.h);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+      // reflets de lune sur la rivière
+      if (A.moon > 0.05) {
+        for (let z = Math.floor(oy / 70) * 70; z < oy + vh; z += 70) {
+          const rx = riverAt(z);
+          for (let k = 0; k < 2; k++) {
+            const ph = t * 1.3 + z * 0.37 + k * 2.6;
+            const a = Math.max(0, Math.sin(ph)) ** 2 * 0.42 * A.moon;
+            if (a < 0.03) continue;
+            ctx.fillStyle = `rgba(250, 232, 196, ${a})`;
+            ctx.beginPath(); ctx.ellipse(rx + Math.sin(z * 0.7 + k * 3) * 34, z + k * 31, 9 + Math.sin(ph * 0.5) * 4, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+    }
+    // loup : liseré lavande (et jade juste après la transformation), éclair, yeux qui brillent
+    for (const e of eyes) {
+      const r0 = e.rim, tint = this.tinted(r0.d.img);
+      ctx.save(); ctx.translate(r0.x, r0.z); ctx.scale(r0.sx, r0.sy); ctx.rotate(r0.rot);
+      ctx.globalAlpha = 0.22 + Math.max(0, 1 - r0.age / 1.2) * 0.6;
+      ctx.drawImage(r0.age < 1.2 ? tint.jade : tint.lav, -r0.d.w * r0.d.fx, -r0.d.h, r0.d.w, r0.d.h);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    this.flashes = (this.flashes || []).filter((f) => t - f.t < 0.9);
+    for (const f of this.flashes) {
+      const k = (t - f.t) / 0.9, R = 40 + k * 260;
+      const gr = ctx.createRadialGradient(f.x, f.z - 70, R * 0.3, f.x, f.z - 70, R);
+      gr.addColorStop(0, `rgba(134, 218, 176, ${0.55 * (1 - k)})`); gr.addColorStop(1, 'rgba(134, 218, 176, 0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.z - 70, R, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const e of eyes) {
+      const gr = ctx.createRadialGradient(e.ex, e.ez, 0, e.ex, e.ez, 16);
+      gr.addColorStop(0, 'rgba(255, 220, 120, 0.95)'); gr.addColorStop(1, 'rgba(255, 191, 98, 0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(e.ex, e.ez, 16, 0, Math.PI * 2); ctx.fill();
+    }
+    // lucioles
+    if (A.fireflies > 0.02) {
+      for (const f of this.flies) {
+        const x = ox + ((f.x * vw + Math.sin(t * 0.4 * f.s + f.p) * 60 + t * 6) % vw + vw) % vw;
+        const z = oy + ((f.y * vh + Math.cos(t * 0.5 * f.s + f.p * 2) * 40) % vh + vh) % vh;
+        const a = A.fireflies * (0.5 + 0.5 * Math.sin(t * 3 * f.s + f.p)) * 0.85;
+        const gr = ctx.createRadialGradient(x, z, 0, x, z, 9);
+        gr.addColorStop(0, `rgba(255, 236, 150, ${a})`); gr.addColorStop(1, 'rgba(220, 230, 120, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, z, 9, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.globalCompositeOperation = 'source-over';
+
+    // ---------- ciel et atmosphère (écran)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const hz = A.horizon;
+    if (A.hA > 0.01) {   // lueur d'horizon (aube, heure dorée, coucher)
+      const sx = W * (1 - A.sunP);
+      const gr = ctx.createRadialGradient(sx, -H * 0.1, 0, sx, -H * 0.1, H * 1.1);
+      gr.addColorStop(0, `rgba(${hz[0] | 0}, ${hz[1] | 0}, ${hz[2] | 0}, ${A.hA * 0.55})`); gr.addColorStop(1, `rgba(${hz[0] | 0}, ${hz[1] | 0}, ${hz[2] | 0}, 0)`);
+      ctx.globalCompositeOperation = 'screen';
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    if (A.rays > 0.02) {   // rayons de soleil
+      const sx = W * (1.05 - A.sunP * 1.1), sy = -H * 0.15;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 6; i++) {
+        const ang = Math.PI / 2 + (A.sunP - 0.5) * 1.1 + (i - 2.5) * 0.16 + Math.sin(t * 0.15 + i * 1.7) * 0.03;
+        const len = H * 1.5, wdt = 0.035 + (i % 3) * 0.018;
+        const gr = ctx.createLinearGradient(sx, sy, sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+        const a = A.rays * (0.05 + (i % 2) * 0.03);
+        gr.addColorStop(0, `rgba(255, 226, 170, ${a})`); gr.addColorStop(1, 'rgba(255, 226, 170, 0)');
+        ctx.fillStyle = gr;
+        ctx.beginPath(); ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(ang - wdt) * len, sy + Math.sin(ang - wdt) * len);
+        ctx.lineTo(sx + Math.cos(ang + wdt) * len, sy + Math.sin(ang + wdt) * len); ctx.fill();
       }
       ctx.globalCompositeOperation = 'source-over';
     }
-    if (n < 0.99) {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      const g = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.height * 0.3, cv.width / 2, cv.height / 2, cv.width * 0.75);
-      g.addColorStop(0, 'rgba(255, 190, 110, 0)'); g.addColorStop(1, `rgba(160, 60, 80, ${0.28 * (1 - n)})`);
-      ctx.fillStyle = g; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (A.motes > 0.02) {  // poussières dorées dans la lumière
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of this.motes) {
+        const x = ((m.x * W + t * 9 * m.s + Math.sin(t * 0.7 + m.p) * 20) % W + W) % W;
+        const y = ((m.y * H - t * 6 * m.s) % H + H) % H;
+        ctx.fillStyle = `rgba(255, 236, 190, ${A.motes * 0.35 * (0.5 + 0.5 * Math.sin(t * 1.3 + m.p))})`;
+        ctx.beginPath(); ctx.arc(x, y, 1.4 * m.s * this.dpr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
     }
+    if (A.mist > 0.02) {   // brume du petit matin
+      for (let i = 0; i < 7; i++) {
+        const x = ((i * 0.19 + t * 0.008 * (1 + i % 3)) % 1.3 - 0.15) * W;
+        const y = H * (0.35 + (i % 4) * 0.17);
+        const r = W * (0.22 + (i % 3) * 0.06);
+        const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, `rgba(240, 226, 236, ${A.mist * 0.2})`); gr.addColorStop(1, 'rgba(240, 226, 236, 0)');
+        ctx.fillStyle = gr; ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.35); ctx.translate(-x, -y);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+    }
+    if (A.moon > 0.01) {   // ciel de nuit, étoiles et lune
+      let gr = ctx.createLinearGradient(0, 0, 0, H * 0.32);
+      gr.addColorStop(0, `rgba(23, 27, 56, ${0.7 * A.moon})`); gr.addColorStop(1, 'rgba(23, 27, 56, 0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H * 0.32);
+      for (const s of this.stars) {
+        ctx.fillStyle = `rgba(250, 232, 196, ${A.moon * (0.3 + 0.5 * (0.5 + 0.5 * Math.sin(t * (1 + s.s) + s.p)))})`;
+        ctx.beginPath(); ctx.arc(s.x * W, s.y * H, (0.8 + s.s) * this.dpr, 0, Math.PI * 2); ctx.fill();
+      }
+      const mx = W * (0.1 + 0.8 * A.moonP), my = Math.max(H * 0.13, 118 * this.dpr) - H * 0.05 * Math.sin(Math.PI * A.moonP) * (Math.abs(A.moonP - 0.5) > 0.22 ? 1 : 0.2);
+      const R = Math.min(W, H) * 0.05;
+      ctx.globalCompositeOperation = 'lighter';
+      // halo en couches : crème au cœur, lavande au loin
+      const pulse = 1 + Math.sin(t * 0.8) * 0.03;
+      for (const [rr, c, a] of [[R * 9, '161, 135, 181', 0.16], [R * 4.2, '200, 180, 220', 0.2], [R * 2, '250, 232, 196', 0.32]]) {
+        gr = ctx.createRadialGradient(mx, my, R * 0.6, mx, my, rr * pulse);
+        gr.addColorStop(0, `rgba(${c}, ${a * A.moon})`); gr.addColorStop(1, `rgba(${c}, 0)`);
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(mx, my, rr * pulse, 0, Math.PI * 2); ctx.fill();
+      }
+      // rais de lune vers le village
+      for (let i = 0; i < 4; i++) {
+        const ang = Math.PI / 2 + (0.5 - A.moonP) * 0.6 + (i - 1.5) * 0.22 + Math.sin(t * 0.12 + i) * 0.04;
+        const len = H * 1.3, wd = 0.05 + (i % 2) * 0.03;
+        gr = ctx.createLinearGradient(mx, my, mx + Math.cos(ang) * len, my + Math.sin(ang) * len);
+        gr.addColorStop(0, `rgba(220, 210, 245, ${0.07 * A.moon})`); gr.addColorStop(1, 'rgba(220, 210, 245, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(mx, my);
+        ctx.lineTo(mx + Math.cos(ang - wd) * len, my + Math.sin(ang - wd) * len); ctx.lineTo(mx + Math.cos(ang + wd) * len, my + Math.sin(ang + wd) * len); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = A.moon;
+      const mw = this.moonImg.width * (R / 160);
+      ctx.drawImage(this.moonImg, mx - mw / 2, my - mw / 2, mw, mw);
+      ctx.globalAlpha = 1;
+    }
+    // vignette prune
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+    vg.addColorStop(0, 'rgba(82, 54, 109, 0)'); vg.addColorStop(1, `rgba(${n > 0.5 ? '23, 27, 56' : '82, 54, 109'}, ${0.22 + n * 0.2})`);
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
 
-    // noms
+    // ---------- noms
     world();
     ctx.font = '600 15px Fredoka, sans-serif';
     ctx.textAlign = 'center';
     for (const w of v.walkers) {
       if (!w.label) continue;
       if (w.id !== v.myId && this.hidden(w)) continue;
-      const y = w.z - PIVOT_Y * K - 8 + (w.ghost ? -14 : 0);
+      const wolf = this.wolfFx.get(w.id)?.on;
+      const y = w.z - (wolf ? 200 : PIVOT_Y * K) - 8 + (w.ghost ? -14 : 0);
       const tw = ctx.measureText(w.label).width + 16;
-      ctx.fillStyle = w.id === v.myId ? '#f4c979' : (w.labelColor || 'rgba(255, 248, 234, 0.92)');
+      ctx.fillStyle = w.id === v.myId ? '#ffbf62' : (w.labelColor || 'rgba(250, 232, 196, 0.94)');
       ctx.beginPath(); ctx.roundRect(w.x - tw / 2, y - 15, tw, 21, 10); ctx.fill();
-      ctx.fillStyle = '#3b2f3a'; ctx.fillText(w.label, w.x, y);
+      ctx.fillStyle = '#171b38'; ctx.fillText(w.label, w.x, y);
+    }
+
+    // ---------- boussole vers sa maison
+    if (v.compass && v.homeIdx !== undefined && this.icoDoor) {
+      const h = HOUSES[v.homeIdx].door;
+      const [sx, sy] = toScreen(h.x, h.z);
+      const m = 46 * this.dpr;
+      if (sx < m || sy < m || sx > W - m || sy > H - m) {
+        const cx = W / 2, cy = H / 2, ang = Math.atan2(sy - cy, sx - cx);
+        const k = Math.min((W / 2 - m) / Math.abs(Math.cos(ang) || 1e-3), (H / 2 - m) / Math.abs(Math.sin(ang) || 1e-3));
+        const px = cx + Math.cos(ang) * k, py = cy + Math.sin(ang) * k;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.save(); ctx.translate(px, py);
+        ctx.globalAlpha = 0.9 + Math.sin(t * 4) * 0.1;
+        ctx.rotate(ang);
+        ctx.fillStyle = '#ffbf62';
+        ctx.beginPath(); ctx.moveTo(30 * this.dpr, 0); ctx.lineTo(16 * this.dpr, -9 * this.dpr); ctx.lineTo(16 * this.dpr, 9 * this.dpr); ctx.fill();
+        ctx.rotate(-ang);
+        const r = 21 * this.dpr;
+        ctx.fillStyle = '#fae8c4'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.drawImage(this.icoDoor, -r * 0.8, -r * 0.8, r * 1.6, r * 1.6);
+        ctx.restore();
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
-  hidden(w) {
-    return this.occluders.some((o) => o.base > w.z && o.base < 900 && w.x > o.x + 10 && w.x < o.x + o.w - 10 && w.z - 50 > o.y && w.z - 50 < o.y + o.h);
+  // Met à jour l'état « loup » d'un joueur ; renvoie true au moment où il se transforme.
+  setWolf(id, on, x, z, dir, t) {
+    let f = this.wolfFx.get(id);
+    if (!f) { f = { on: false, t: 0, face: 1 }; this.wolfFx.set(id, f); }
+    if (dir >= 1 && dir <= 3) f.face = 1; else if (dir >= 5 && dir <= 7) f.face = -1;
+    if (on !== f.on) {
+      f.on = on; f.t = t;
+      this.burst(x, z, on ? 38 : 22, on ? ['#52366d', '#893748', '#a187b5', '#86dab0', '#ffbf62'] : ['#fae8c4', '#a187b5', '#dc9b46']);
+      if (on) (this.flashes = this.flashes || []).push({ x, z, t });
+      return on;
+    }
+    return false;
   }
+
+  tinted(img) {
+    this.tints = this.tints || new Map();
+    let o = this.tints.get(img);
+    if (!o) {
+      const mk = (col) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; };
+      o = { lav: mk('#6f5a9a'), jade: mk('#86dab0') };
+      this.tints.set(img, o);
+    }
+    return o;
+  }
+
+  hidden(w) {
+    for (const s of this.statics) {
+      if (!s.tall || s.base <= w.z) continue;
+      const x0 = s.x - s.w * 0.36, x1 = s.x + s.w * 0.36, y0 = s.z - s.foot + s.h * 0.08, y1 = s.base;
+      if (w.x > x0 && w.x < x1 && w.z - 60 > y0 && w.z - 60 < y1) return true;
+    }
+    return false;
+  }
+}
+
+function riverAt(z) {
+  const P = CARTE.river.pts;
+  const i = Math.max(0, Math.min(P.length - 2, Math.floor((z - P[0][1]) / 40)));
+  const [x0, z0] = P[i], [x1, z1] = P[i + 1];
+  return x0 + (x1 - x0) * ((z - z0) / (z1 - z0));
 }

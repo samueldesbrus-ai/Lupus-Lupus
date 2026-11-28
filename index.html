@@ -63,23 +63,28 @@
   <!-- Jeu -->
   <section id="game" class="screen">
     <div id="view"></div>
-    <div id="topbar"><span id="phaseName">—</span><span id="timer">0:00</span><span id="dayNum"></span></div>
+    <div id="topbar"><img id="phaseIcon" alt=""><span id="phaseName">—</span><span id="timer">0:00</span><span id="dayNum"></span></div>
     <button id="mycard" title="Ma carte"><img alt=""></button>
     <div id="allies"></div>
     <div id="actions"></div>
     <div id="toast"></div>
     <div id="inside">
-      <div class="inside-card">
-        <div class="fire"><span></span><span></span><span></span></div>
-        <h3>Tu es chez toi</h3>
-        <p>Porte fermée, tu es à l'abri. Mais d'ici, tu ne vois rien de ce qui se passe dehors…</p>
+      <div class="in-room">
+        <img class="in-bg" src="assets/interieurs/chaumiere.webp" alt="">
+        <div class="in-fire"></div><div class="in-candle"></div><div class="in-window"></div>
+        <div id="inPeople"></div>
+      </div>
+      <div class="in-panel">
+        <h3 id="inTitle">Chez toi</h3>
+        <p id="inText"></p>
         <button class="btn" id="btnExit">Sortir <kbd>E</kbd></button>
       </div>
     </div>
     <aside id="reunion">
-      <div class="r-head"><div id="rTitle">Réunion</div><div id="rStage"></div></div>
-      <div id="rGrid"></div>
-      <button id="btnSkip" class="btn small ghost">Ne voter contre personne</button>
+      <img class="r-bg" src="assets/interieurs/halle.webp" alt="">
+      <div class="r-head"><img id="rIcon" alt=""><div><div id="rTitle">Conseil du village</div><div id="rStage"></div></div><div id="rTimer"></div></div>
+      <div id="rTable"><div class="r-wood"></div><div id="rSeats"></div></div>
+      <div class="r-foot"><button id="btnSkip" class="btn small ghost">S'abstenir</button><button id="btnConfirm" class="btn">Confirmer le vote</button></div>
     </aside>
     <div id="picker" class="modal">
       <div class="modal-card">
@@ -98,6 +103,7 @@
     </div>
   </section>
 
+  <div id="tableau"><div class="tb-card"><img alt=""><div class="tb-text"><div class="tb-title"></div><div class="tb-sub"></div></div></div></div>
   <div id="cardstage"></div>
   <div id="cardzoom" class="modal"><img alt=""><p></p></div>
 
