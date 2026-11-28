@@ -13,6 +13,8 @@ const HAND_X = [15.8, 16, 5, 13.7, 15.4, -13, -4.3, -15.9];
 const HAND_Y = 228 - 147;
 const BEHIND = [false, false, false, true, true, true, false, false];
 const LIT_ALWAYS = new Set(['halle', 'moulin', 'herboristerie']);
+const MOON = { x: MAP.w * 0.56, z: -650 };       // la lune, fixe dans le ciel au nord du village
+const PLACE_Z = CARTE.place.z;
 
 const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + src; });
 const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -58,7 +60,9 @@ export function ambiance(h) {
 export class Renderer2D {
   constructor(canvas) {
     this.cv = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.q = 1;            // qualité adaptative (baisse si les images tardent)
+    this.perf = { ema: 16, slow: 0, fast: 0 };
     this.dark = document.createElement('canvas');
     this.dctx = this.dark.getContext('2d');
     this.anim = new Map();
@@ -68,8 +72,7 @@ export class Renderer2D {
     this.lastPaw = new Map();
     this.camX = MAP.w / 2; this.camY = MAP.h / 2; this.zoom = 0;
     this.motes = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), s: 0.5 + Math.random(), p: Math.random() * 6 }));
-    this.flies = Array.from({ length: 34 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6, s: 0.6 + Math.random() * 0.8 }));
-    this.stars = Array.from({ length: 36 }, () => ({ x: Math.random(), y: Math.random() * 0.22, p: Math.random() * 6, s: Math.random() }));
+    this.flies = Array.from({ length: 14 }, () => ({ x: Math.random(), y: Math.random(), p: Math.random() * 6, s: 0.6 + Math.random() * 0.8 }));
     addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -111,7 +114,6 @@ export class Renderer2D {
       jobs.push(load('assets/ui/ico-porte.webp').then((i) => { this.icoDoor = i; }));
       await Promise.all(jobs);
       this.buildStatics();
-      this.moonImg = this.makeMoon(160);
     })();
     return this.ready;
   }
@@ -142,32 +144,25 @@ export class Renderer2D {
     }
   }
 
-  makeMoon(r) {
-    const pad = r * 0.9, c = document.createElement('canvas');
-    c.width = c.height = (r + pad) * 2;
-    const x = c.getContext('2d'), m = r + pad;
-    // croissant découpé, crème, bord lumineux
-    const cr = document.createElement('canvas'); cr.width = cr.height = r * 2 + 4;
-    const y = cr.getContext('2d');
-    y.fillStyle = '#fae8c4'; y.beginPath(); y.arc(r + 2, r + 2, r, 0, Math.PI * 2); y.fill();
-    y.fillStyle = 'rgba(214, 190, 160, 0.55)';
-    for (const [dx, dy, rr] of [[-0.3, -0.2, 0.16], [0.1, 0.35, 0.12], [-0.45, 0.3, 0.09], [0.25, -0.45, 0.07]]) { y.beginPath(); y.arc(r + 2 + dx * r, r + 2 + dy * r, rr * r, 0, Math.PI * 2); y.fill(); }
-    y.globalCompositeOperation = 'destination-out';
-    y.beginPath(); y.arc(r + 2 + r * 0.55, r + 2 - r * 0.28, r * 0.86, 0, Math.PI * 2); y.fill();
-    x.shadowColor = 'rgba(255, 236, 200, 0.95)'; x.shadowBlur = r * 0.45;
-    x.drawImage(cr, m - r - 2, m - r - 2);
-    x.shadowBlur = r * 0.2; x.drawImage(cr, m - r - 2, m - r - 2);
-    return c;
-  }
-
   skinId(i) { return this.villagers[(i || 0) % this.villagers.length].id; }
 
   resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2);
+    // Plafond de pixels : un écran Retina de portable ferait sinon 6 fois plus de travail qu'un téléphone.
+    const MAXPX = 2.4e6 * this.q;
     this.W = innerWidth; this.H = innerHeight;
-    this.cv.width = this.W * dpr; this.cv.height = this.H * dpr;
-    this.dark.width = this.cv.width; this.dark.height = this.cv.height;
+    let dpr = Math.min(devicePixelRatio || 1, 2);
+    if (this.W * this.H * dpr * dpr > MAXPX) dpr = Math.sqrt(MAXPX / (this.W * this.H));
+    this.cv.width = Math.round(this.W * dpr); this.cv.height = Math.round(this.H * dpr);
+    this.dark.width = Math.ceil(this.cv.width / 2); this.dark.height = Math.ceil(this.cv.height / 2);
     this.dpr = dpr;
+  }
+
+  // Ajuste la qualité selon le temps réel entre deux images.
+  adapt(frameMs) {
+    const p = this.perf;
+    p.ema += (frameMs - p.ema) * 0.1;
+    if (p.ema > 26 && this.q > 0.45) { if (++p.slow > 45) { this.q *= 0.8; p.slow = 0; this.resize(); } } else p.slow = 0;
+    if (p.ema < 19 && this.q < 1) { if (++p.fast > 240) { this.q = Math.min(1, this.q * 1.15); p.fast = 0; this.resize(); } } else p.fast = 0;
   }
 
   tick(id, moving, dt) {
@@ -224,10 +219,20 @@ export class Renderer2D {
     ctx.fillStyle = 'rgba(137, 55, 72, 0.55)';
     ctx.beginPath(); ctx.ellipse(18, 4, 24, 8, 0.2, 0, Math.PI * 2); ctx.fill();
     ctx.rotate(-Math.PI / 2);
-    ctx.filter = 'saturate(0.4) brightness(0.8)';
-    ctx.drawImage(img, 0, 0, CELL, CELL, -PIVOT_X * K - 8, -PIVOT_Y * K + 12, size, size);
-    ctx.filter = 'none';
+    ctx.drawImage(this.corpseImg(b.skin, img), -PIVOT_X * K - 8, -PIVOT_Y * K + 12, size, size);
     ctx.restore();
+  }
+
+  corpseImg(skin, img) {
+    this.corpses = this.corpses || {};
+    if (!this.corpses[skin]) {
+      const c = document.createElement('canvas'); c.width = c.height = CELL;
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0, CELL, CELL, 0, 0, CELL, CELL);
+      x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(82, 54, 109, 0.45)'; x.fillRect(0, 0, CELL, CELL);
+      this.corpses[skin] = c;
+    }
+    return this.corpses[skin];
   }
 
   // ---------- loup-garou ----------
@@ -312,8 +317,8 @@ export class Renderer2D {
     // ombres portées : soleil le jour, lune la nuit
     const shA = A.shadowA * (v.meDead ? 0.7 : 1);
     if (shA > 0.01) {
-      const kx = n > 0.6 ? (A.moonP - 0.5) * -1.6 : A.sunK;
-      const kz = n > 0.6 ? 0.28 : 0.22 + Math.abs(A.sunK) * 0.06;
+      const kx = n > 0.6 ? Math.max(-1.2, Math.min(1.2, (this.camX - MOON.x) / 1400)) : A.sunK;
+      const kz = n > 0.6 ? -0.22 : 0.22 + Math.abs(A.sunK) * 0.06;
       ctx.globalAlpha = shA;
       for (const s of vis) {
         const sil = this.sil[s.kind]; if (!sil || s.kind === 'pont') continue;
@@ -355,7 +360,7 @@ export class Renderer2D {
       const w = it.w;
       // ombre au sol, étirée par le soleil
       if (!w.ghost) {
-        const kx = n > 0.6 ? (A.moonP - 0.5) * -1.6 : A.sunK;
+        const kx = n > 0.6 ? Math.max(-1.2, Math.min(1.2, (w.x - MOON.x) / 1400)) : A.sunK;
         ctx.fillStyle = `rgba(42, 29, 63, ${0.18 + shA * 0.5})`;
         ctx.beginPath(); ctx.ellipse(w.x - kx * 14, w.z - 2, 24 + Math.abs(kx) * 10, 9, 0, 0, Math.PI * 2); ctx.fill();
       }
@@ -421,21 +426,20 @@ export class Renderer2D {
     }
     const dk = A.dark * (v.meDead ? 0.6 : 1);
     if (dk > 0.01) {
-      const d = this.dctx;
+      const d = this.dctx, hs = 0.5 * scale;
       d.setTransform(1, 0, 0, 1, 0, 0);
       d.globalCompositeOperation = 'source-over';
-      d.clearRect(0, 0, W, H);
+      d.clearRect(0, 0, this.dark.width, this.dark.height);
       d.fillStyle = `rgba(20, 16, 54, ${dk})`;
-      d.fillRect(0, 0, W, H);
+      d.fillRect(0, 0, this.dark.width, this.dark.height);
       d.globalCompositeOperation = 'destination-out';
       // la lune éclaire un peu le côté du ciel où elle se trouve
-      if (A.moon > 0.01) {
-        const mx = W * (0.1 + 0.8 * A.moonP), my = H * 0.1;
-        const mg = d.createRadialGradient(mx, my, 0, mx, my, Math.max(W, H) * 0.75);
-        mg.addColorStop(0, `rgba(0,0,0,${0.38 * A.moon})`); mg.addColorStop(1, 'rgba(0,0,0,0)');
-        d.fillStyle = mg; d.fillRect(0, 0, W, H);
+      d.setTransform(hs, 0, 0, hs, -ox * hs, -oy * hs);
+      if (A.moon > 0.01) {   // la lune, fixe au nord, éclaire davantage le haut du village
+        const mg = d.createRadialGradient(MOON.x, MOON.z, 0, MOON.x, MOON.z, 2600);
+        mg.addColorStop(0, `rgba(0,0,0,${0.5 * A.moon})`); mg.addColorStop(0.55, `rgba(0,0,0,${0.22 * A.moon})`); mg.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = mg; d.fillRect(ox, oy, vw, vh);
       }
-      d.setTransform(scale, 0, 0, scale, -ox * scale, -oy * scale);
       for (const [lx, lz, r] of lights) {
         const f = 0.95 + Math.sin(t * 17 + lx) * 0.03;
         const gr = d.createRadialGradient(lx, lz, 0, lx, lz, r * f);
@@ -454,7 +458,7 @@ export class Renderer2D {
         d.fillStyle = gw; d.beginPath(); d.arc((p.x0 + p.x1) / 2, p.yb - 12, 55, 0, Math.PI * 2); d.fill();
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(this.dark, 0, 0);
+      ctx.drawImage(this.dark, 0, 0, W, H);
     }
 
     // ---------- lueurs (additives)
@@ -528,15 +532,48 @@ export class Renderer2D {
       gr.addColorStop(0, 'rgba(255, 220, 120, 0.95)'); gr.addColorStop(1, 'rgba(255, 191, 98, 0)');
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(e.ex, e.ez, 16, 0, Math.PI * 2); ctx.fill();
     }
-    // lucioles
+    // lucioles : semées dans le monde par carrés de 900 px
     if (A.fireflies > 0.02) {
-      for (const f of this.flies) {
-        const x = ox + ((f.x * vw + Math.sin(t * 0.4 * f.s + f.p) * 60 + t * 6) % vw + vw) % vw;
-        const z = oy + ((f.y * vh + Math.cos(t * 0.5 * f.s + f.p * 2) * 40) % vh + vh) % vh;
-        const a = A.fireflies * (0.5 + 0.5 * Math.sin(t * 3 * f.s + f.p)) * 0.85;
-        const gr = ctx.createRadialGradient(x, z, 0, x, z, 9);
-        gr.addColorStop(0, `rgba(255, 236, 150, ${a})`); gr.addColorStop(1, 'rgba(220, 230, 120, 0)');
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, z, 9, 0, Math.PI * 2); ctx.fill();
+      const T = 900;
+      for (let gx = Math.floor(ox / T) * T; gx < ox + vw; gx += T) for (let gz = Math.floor(oy / T) * T; gz < oy + vh; gz += T) {
+        for (const f of this.flies) {
+          const x = gx + f.x * T + Math.sin(t * 0.4 * f.s + f.p) * 50, z = gz + f.y * T + Math.cos(t * 0.5 * f.s + f.p * 2) * 35;
+          if (x < ox - 10 || x > ox + vw + 10 || z < oy - 10 || z > oy + vh + 10) continue;
+          const a = A.fireflies * (0.5 + 0.5 * Math.sin(t * 3 * f.s + f.p)) * 0.85;
+          const gr = ctx.createRadialGradient(x, z, 0, x, z, 9);
+          gr.addColorStop(0, `rgba(255, 236, 150, ${a})`); gr.addColorStop(1, 'rgba(220, 230, 120, 0)');
+          ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, z, 9, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+    // la lune reste dans le ciel, au nord : on n'en voit que la lueur, plus forte quand on s'en approche
+    if (A.moon > 0.01) {
+      for (const [rr, c, a] of [[2200, '161, 135, 181', 0.2], [1100, '210, 196, 236', 0.16], [520, '250, 232, 196', 0.2]]) {
+        const gr = ctx.createRadialGradient(MOON.x, MOON.z, 0, MOON.x, MOON.z, rr);
+        gr.addColorStop(0, `rgba(${c}, ${a * A.moon})`); gr.addColorStop(1, `rgba(${c}, 0)`);
+        ctx.fillStyle = gr; ctx.fillRect(ox, oy, vw, vh);
+      }
+      // rais de lune qui tombent sur le village
+      for (let i = 0; i < 3; i++) {
+        const ang = Math.PI / 2 + (i - 1) * 0.16 + Math.sin(t * 0.1 + i * 1.3) * 0.025;
+        const len = 2900, wd = 0.022 + (i % 2) * 0.016;
+        const gr = ctx.createLinearGradient(MOON.x, MOON.z, MOON.x + Math.cos(ang) * len, MOON.z + Math.sin(ang) * len);
+        gr.addColorStop(0, `rgba(225, 214, 248, ${0.08 * A.moon})`); gr.addColorStop(1, 'rgba(225, 214, 248, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(MOON.x, MOON.z);
+        ctx.lineTo(MOON.x + Math.cos(ang - wd) * len, MOON.z + Math.sin(ang - wd) * len); ctx.lineTo(MOON.x + Math.cos(ang + wd) * len, MOON.z + Math.sin(ang + wd) * len); ctx.fill();
+      }
+    }
+    // soleil : lui aussi ancré dans le ciel, il passe de l'est à l'ouest au fil de la journée
+    if (A.rays > 0.02) {
+      const sx = MAP.w + 500 - A.sunP * (MAP.w + 1000), sz = -700;
+      for (let i = 0; i < 6; i++) {
+        const ang = Math.atan2(PLACE_Z - sz, MAP.w / 2 - sx) + (i - 2.5) * 0.09 + Math.sin(t * 0.15 + i * 1.7) * 0.02;
+        const len = 3600, wdt = 0.02 + (i % 3) * 0.012;
+        const gr = ctx.createLinearGradient(sx, sz, sx + Math.cos(ang) * len, sz + Math.sin(ang) * len);
+        const a = A.rays * (0.06 + (i % 2) * 0.035);
+        gr.addColorStop(0, `rgba(255, 226, 170, ${a})`); gr.addColorStop(1, 'rgba(255, 226, 170, 0)');
+        ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(sx, sz);
+        ctx.lineTo(sx + Math.cos(ang - wdt) * len, sz + Math.sin(ang - wdt) * len); ctx.lineTo(sx + Math.cos(ang + wdt) * len, sz + Math.sin(ang + wdt) * len); ctx.fill();
       }
     }
     ctx.globalCompositeOperation = 'source-over';
@@ -545,27 +582,11 @@ export class Renderer2D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     const hz = A.horizon;
     if (A.hA > 0.01) {   // lueur d'horizon (aube, heure dorée, coucher)
-      const sx = W * (1 - A.sunP);
-      const gr = ctx.createRadialGradient(sx, -H * 0.1, 0, sx, -H * 0.1, H * 1.1);
+      const [sx, sy] = toScreen(MAP.w + 500 - A.sunP * (MAP.w + 1000), -700);
+      const gr = ctx.createRadialGradient(sx, sy, 0, sx, sy, 2600 * scale);
       gr.addColorStop(0, `rgba(${hz[0] | 0}, ${hz[1] | 0}, ${hz[2] | 0}, ${A.hA * 0.55})`); gr.addColorStop(1, `rgba(${hz[0] | 0}, ${hz[1] | 0}, ${hz[2] | 0}, 0)`);
       ctx.globalCompositeOperation = 'screen';
       ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    if (A.rays > 0.02) {   // rayons de soleil
-      const sx = W * (1.05 - A.sunP * 1.1), sy = -H * 0.15;
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 6; i++) {
-        const ang = Math.PI / 2 + (A.sunP - 0.5) * 1.1 + (i - 2.5) * 0.16 + Math.sin(t * 0.15 + i * 1.7) * 0.03;
-        const len = H * 1.5, wdt = 0.035 + (i % 3) * 0.018;
-        const gr = ctx.createLinearGradient(sx, sy, sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
-        const a = A.rays * (0.05 + (i % 2) * 0.03);
-        gr.addColorStop(0, `rgba(255, 226, 170, ${a})`); gr.addColorStop(1, 'rgba(255, 226, 170, 0)');
-        ctx.fillStyle = gr;
-        ctx.beginPath(); ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + Math.cos(ang - wdt) * len, sy + Math.sin(ang - wdt) * len);
-        ctx.lineTo(sx + Math.cos(ang + wdt) * len, sy + Math.sin(ang + wdt) * len); ctx.fill();
-      }
       ctx.globalCompositeOperation = 'source-over';
     }
     if (A.motes > 0.02) {  // poussières dorées dans la lumière
@@ -588,39 +609,6 @@ export class Renderer2D {
         ctx.fillStyle = gr; ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.35); ctx.translate(-x, -y);
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
-    }
-    if (A.moon > 0.01) {   // ciel de nuit, étoiles et lune
-      let gr = ctx.createLinearGradient(0, 0, 0, H * 0.32);
-      gr.addColorStop(0, `rgba(23, 27, 56, ${0.7 * A.moon})`); gr.addColorStop(1, 'rgba(23, 27, 56, 0)');
-      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H * 0.32);
-      for (const s of this.stars) {
-        ctx.fillStyle = `rgba(250, 232, 196, ${A.moon * (0.3 + 0.5 * (0.5 + 0.5 * Math.sin(t * (1 + s.s) + s.p)))})`;
-        ctx.beginPath(); ctx.arc(s.x * W, s.y * H, (0.8 + s.s) * this.dpr, 0, Math.PI * 2); ctx.fill();
-      }
-      const mx = W * (0.1 + 0.8 * A.moonP), my = Math.max(H * 0.13, 118 * this.dpr) - H * 0.05 * Math.sin(Math.PI * A.moonP) * (Math.abs(A.moonP - 0.5) > 0.22 ? 1 : 0.2);
-      const R = Math.min(W, H) * 0.05;
-      ctx.globalCompositeOperation = 'lighter';
-      // halo en couches : crème au cœur, lavande au loin
-      const pulse = 1 + Math.sin(t * 0.8) * 0.03;
-      for (const [rr, c, a] of [[R * 9, '161, 135, 181', 0.16], [R * 4.2, '200, 180, 220', 0.2], [R * 2, '250, 232, 196', 0.32]]) {
-        gr = ctx.createRadialGradient(mx, my, R * 0.6, mx, my, rr * pulse);
-        gr.addColorStop(0, `rgba(${c}, ${a * A.moon})`); gr.addColorStop(1, `rgba(${c}, 0)`);
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(mx, my, rr * pulse, 0, Math.PI * 2); ctx.fill();
-      }
-      // rais de lune vers le village
-      for (let i = 0; i < 4; i++) {
-        const ang = Math.PI / 2 + (0.5 - A.moonP) * 0.6 + (i - 1.5) * 0.22 + Math.sin(t * 0.12 + i) * 0.04;
-        const len = H * 1.3, wd = 0.05 + (i % 2) * 0.03;
-        gr = ctx.createLinearGradient(mx, my, mx + Math.cos(ang) * len, my + Math.sin(ang) * len);
-        gr.addColorStop(0, `rgba(220, 210, 245, ${0.07 * A.moon})`); gr.addColorStop(1, 'rgba(220, 210, 245, 0)');
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.moveTo(mx, my);
-        ctx.lineTo(mx + Math.cos(ang - wd) * len, my + Math.sin(ang - wd) * len); ctx.lineTo(mx + Math.cos(ang + wd) * len, my + Math.sin(ang + wd) * len); ctx.fill();
-      }
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = A.moon;
-      const mw = this.moonImg.width * (R / 160);
-      ctx.drawImage(this.moonImg, mx - mw / 2, my - mw / 2, mw, mw);
-      ctx.globalAlpha = 1;
     }
     // vignette prune
     const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);

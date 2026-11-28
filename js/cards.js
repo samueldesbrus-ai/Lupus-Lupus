@@ -42,8 +42,7 @@ function caption(text, sub) {
 }
 
 // Fait apparaître une carte de dos, la retourne, la garde un moment, puis la fait partir.
-async function showFlip({ front, cls = '', title, sub, hold = 2200, from = 'bottom', keep = false, button }) {
-  const g0 = gen;
+async function showFlip({ front, cls = '', title, sub, hold = 2200, from = 'bottom', keep = false, button, g0 = gen }) {
   const st = stage();
   st.classList.add('show');
   const wrap = document.createElement('div');
@@ -61,8 +60,8 @@ async function showFlip({ front, cls = '', title, sub, hold = 2200, from = 'bott
   await card.animate([{ transform: 'rotateZ(-3deg) rotateY(0deg) scale(1)' }, { transform: 'rotateZ(1deg) rotateY(90deg) scale(1.12)' }, { transform: 'rotateZ(0deg) rotateY(180deg) scale(1)' }],
     { duration: 700, easing: 'ease-in-out', fill: 'forwards' }).finished;
   wrap.classList.add('revealed');
-  if (g0 !== gen) hold = 0; // la phase a changé pendant l'animation
-  if (button && hold) {
+  if (g0 !== gen) hold = button ? 2500 : 0; // la phase a changé pendant l'animation : on écourte
+  if (button) {
     const b = document.createElement('button');
     b.className = 'btn small'; b.textContent = button;
     wrap.appendChild(b);
@@ -98,7 +97,7 @@ export const Cards = {
         await c.animate([{ transform: c.style.transform }, { transform: `translate(${i % 2 ? 90 : -90}px, -20px) rotate(${i % 2 ? 12 : -12}deg)` }, { transform: c.style.transform }], { duration: 220, easing: 'ease-in-out' }).finished;
       }
       deck.remove();
-      await showFlip({ front: roleFront(key), title: name, sub: power, hold: 9000, button: 'Compris', from: 'top' });
+      await showFlip({ front: roleFront(key), title: name, sub: power, hold: 9000, button: 'Compris', from: 'top', g0: g });
     });
   },
 

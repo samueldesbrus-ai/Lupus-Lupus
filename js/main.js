@@ -566,6 +566,9 @@ function targetHour() {
 const PHASE_ICON = (h) => (S.phase.startsWith('reunion') ? 'vote' : h >= 5.3 && h < 8 ? 'aube' : h >= 19.6 || h < 5.3 ? 'lune' : 'aube');
 
 function loop(now) {
+  // pas plus de 60 images par seconde (les écrans à 120 Hz doublaient le travail)
+  if (now - last < 15.5) { requestAnimationFrame(loop); return; }
+  renderer.adapt(now - last);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   const t = now / 1000;
   const me = S.byId.get(S.me);
