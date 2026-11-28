@@ -15,6 +15,7 @@ const BEHIND = [false, false, false, true, true, true, false, false];
 const LIT_ALWAYS = new Set(['halle', 'moulin', 'herboristerie']);
 const MOON = { x: MAP.w * 0.56, z: -650 };       // la lune, fixe dans le ciel au nord du village
 const PLACE_Z = CARTE.place.z;
+const GROUND = new Set(['pierres-levees', 'camp-chasse', 'etang', 'champ-ble', 'filet-peche']);   // posés au sol, jamais devant les personnages
 
 const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + src; });
 // Image décodée une fois pour toutes (ImageBitmap) : le navigateur ne la redécode plus à chaque image.
@@ -123,8 +124,19 @@ export class Renderer2D {
         jobs.push(loadRows(`assets/sprites/${v.id}/repos.webp`).then((i) => { o.repos = i; }));
         jobs.push(loadRows(`assets/sprites/${v.id}/marche.webp`).then((i) => { o.marche = i; }));
       }
-      jobs.push(loadBmp('assets/ui/loup-debout.webp').then((i) => { this.wolfStand = i; }));
-      jobs.push(loadBmp('assets/ui/loup-quatre.webp').then((i) => { this.wolfRun = i; }));
+      // loup-garou animé : debout / course (6 images) / attaque (4 images), vu de face, de dos, de profil
+      this.wolf = {};
+      this.wolfInfo = await fetch(BASE + 'assets/loup/loup.json').then((r) => r.json()).catch(() => ({}));
+      for (const k of Object.keys(this.wolfInfo)) jobs.push(loadBmp(`assets/loup/${k}.webp`).then((i) => { this.wolf[k] = i; }));
+      // roue du moulin et portes animées
+      jobs.push(loadBmp('assets/monde/moulin-roue.webp').then((i) => { this.wheel = i; }));
+      this.doorImg = {};
+      for (const [k, m] of Object.entries(meta)) if (m.door) {
+        const o = (this.doorImg[k] = {});
+        jobs.push(loadBmp(`assets/monde/${k}-battant.webp`).then((i) => { o.day = i; }));
+        jobs.push(loadBmp(`assets/monde/${k}-battant-nuit.webp`).then((i) => { o.night = i; }));
+        jobs.push(loadBmp(`assets/monde/${k}-ouverture.webp`).then((i) => { o.open = i; }));
+      }
       jobs.push(load('assets/ui/ico-porte.webp').then((i) => { this.icoDoor = i; }));
       await Promise.all(jobs);
       this.buildStatics();
@@ -138,14 +150,15 @@ export class Renderer2D {
     const houseIdx = new Map(HOUSES.map((h, i) => [h.id, i]));
     for (const b of CARTE.buildings) {
       const m = meta[b.kind];
-      st.push({ ...b, im: this.img[b.kind], w: m.w * b.s, h: m.h * b.s, foot: m.foot * b.s, base: b.z - 10, solid: true, tall: true, wins: m.wins || [], house: houseIdx.get(b.id) });
+      st.push({ ...b, im: this.img[b.kind], w: m.w * b.s, h: m.h * b.s, foot: m.foot * b.s, base: b.z - 10, solid: true, tall: true, wins: m.wins || [], house: houseIdx.get(b.id), door: m.door, wheel: m.wheel });
     }
     const p = CARTE.bridge, pm = meta.pont;
     st.push({ ...p, kind: 'pont', im: this.img.pont, w: pm.w, h: pm.h, foot: pm.foot, base: -1e6, wins: [] });
     for (const q of CARTE.props) {
       const m = meta[q.kind];
       const tree = /sapin|pin|chene|bouleau/.test(q.kind);
-      st.push({ ...q, im: this.img[q.kind], w: m.w * q.s, h: m.h * q.s, foot: m.foot * q.s, base: q.z - (tree ? 6 : 4), tall: tree || /buisson|fougere/.test(q.kind), wins: [] });
+      const ground = GROUND.has(q.kind);
+      st.push({ ...q, im: this.img[q.kind], w: m.w * q.s, h: m.h * q.s, foot: m.foot * q.s, base: ground ? -1e6 + q.z : q.z - (tree ? 6 : 4), tall: tree || /buisson|fougere/.test(q.kind), wins: [] });
     }
     this.statics = st;
     // silhouettes pour les ombres portées
@@ -253,29 +266,48 @@ export class Renderer2D {
   }
 
   // ---------- loup-garou ----------
-  wolfDims(moving) {
-    const img = moving ? this.wolfRun : this.wolfStand;
-    const H = moving ? 120 : 188;
-    const s = H / img.height;
-    return { img, s, w: img.width * s, h: H, fx: moving ? 0.45 : 0.63, eye: moving ? [0.875, 0.48] : [0.77, 0.12] };
+  // Pose du loup : attaque juste après la transformation, course en mouvement, debout à l'arrêt.
+  wolfPose(w, t) {
+    const fx = this.wolfFx.get(w.id);
+    const d = w.dir;
+    let view = d === 0 ? 'face' : d === 4 ? 'dos' : 'profil';
+    const age = t - fx.t;
+    if (age < 0.5) return { name: `attaque-${1 + Math.min(3, Math.floor(age / 0.125))}`, view: 'profil' };
+    if (w.moving) return { name: `course-${view}-${1 + (Math.floor(t * 11) % 6)}`, view };
+    return { name: `debout-${view}`, view };
   }
   drawWolf(w, t) {
     const fx = this.wolfFx.get(w.id);
-    const d = this.wolfDims(w.moving);
-    const face = fx.face;
+    const P = this.wolfPose(w, t);
+    const img = this.wolf[P.name] || this.wolf['debout-face'];
+    const SZ = 270;
+    const face = P.view === 'profil' ? fx.face : 1;
     const grow = clamp01((t - fx.t) / 0.35);
     const pop = grow < 1 ? 0.55 + 0.45 * (1 - (1 - grow) ** 3) + Math.sin(grow * Math.PI) * 0.12 : 1;
-    const bob = w.moving ? -Math.abs(Math.sin(t * 13)) * 9 : Math.sin(t * 2.4) * 2;
+    const bob = w.moving ? -Math.abs(Math.sin(t * 11 * Math.PI / 3)) * 4 : Math.sin(t * 2.4) * 1.5;
     const ctx = this.ctx;
     ctx.save();
     ctx.translate(w.x, w.z + bob);
-    ctx.scale(face * pop, pop * (w.moving ? 1 : 1 + Math.sin(t * 2.4) * 0.015));
-    if (w.moving) ctx.rotate(Math.sin(t * 13) * 0.05);
-    ctx.drawImage(d.img, -d.w * d.fx, -d.h, d.w, d.h);
+    ctx.scale(face * pop, pop);
+    ctx.drawImage(img, -SZ / 2, -SZ * 0.98, SZ, SZ);
     ctx.restore();
-    const rim = { x: w.x, z: w.z + bob, sx: face * pop, sy: pop, d, rot: w.moving ? Math.sin(t * 13) * 0.05 : 0, age: t - fx.t };
-    return { rim, ex: w.x + face * (d.eye[0] - d.fx) * d.w * pop, ez: w.z + bob - d.h * (1 - d.eye[1]) * pop };
+    const info = this.wolfInfo[P.name] || {};
+    let eye = info.eye;
+    if (!eye && P.view !== 'dos') eye = P.view === 'face' ? [0.5, (info.top || 0.25) + 0.1] : [0.8, (info.top || 0.4) + 0.07];
+    const rim = { img, x: w.x, z: w.z + bob, sx: face * pop, sy: pop, SZ, age: t - fx.t };
+    return { rim, ex: eye ? w.x + face * (eye[0] - 0.5) * SZ * pop : null, ez: eye ? w.z + bob - (0.98 - eye[1]) * SZ * pop : null };
   }
+
+  // Porte qui s'ouvre puis se referme (quelqu'un entre ou sort)
+  openDoor(id, t) { (this.doors = this.doors || new Map()).set(id, t); }
+  doorOpen(id, t) {
+    const t0 = this.doors?.get(id); if (t0 === undefined) return 0;
+    const a = t - t0;
+    if (a > 1.3) { this.doors.delete(id); return 0; }
+    const e = (x) => x * x * (3 - 2 * x);
+    return a < 0.3 ? e(a / 0.3) : a < 0.9 ? 1 : e(1 - (a - 0.9) / 0.4);
+  }
+
   burst(x, z, n, cols) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 240;
@@ -381,6 +413,29 @@ export class Renderer2D {
           }
           ctx.globalAlpha = 1;
         }
+        if (s.wheel && this.wheel) {   // la roue du moulin tourne
+          const W0 = s.wheel;
+          ctx.save(); ctx.translate(-s.w / 2 + W0.cx * s.s, -s.foot + W0.cy * s.s); ctx.rotate(t * 0.7);
+          ctx.drawImage(this.wheel, -W0.r * s.s, -W0.r * s.s, W0.r * 2 * s.s, W0.r * 2 * s.s);
+          if (n > 0.01) { ctx.globalAlpha = n * 0.75; ctx.drawImage(this.tinted(this.wheel).night, -W0.r * s.s, -W0.r * s.s, W0.r * 2 * s.s, W0.r * 2 * s.s); }
+          ctx.restore(); ctx.globalAlpha = 1;
+        }
+        const op = s.door ? this.doorOpen(s.id, t) : 0;
+        if (op > 0.001) {   // le battant pivote sur ses gonds et laisse voir l'intérieur
+          const D = s.door, di = this.doorImg[s.kind];
+          const x0 = -s.w / 2 + D.x * s.s, y0 = -s.foot + D.y * s.s, dw = D.w * s.s, dh = D.h * s.s;
+          ctx.drawImage(di.open, x0, y0, dw, dh);
+          if (n > 0.01) { ctx.globalAlpha = n * 0.55; ctx.drawImage(this.tinted(di.open).night, x0, y0, dw, dh); ctx.globalAlpha = 1; }
+          const ang = op * 1.35, hx = D.hinge === 'd' ? x0 + dw : x0;
+          ctx.save();
+          ctx.translate(hx, y0);
+          ctx.transform(Math.cos(ang), (D.hinge === 'd' ? 1 : -1) * Math.sin(ang) * 0.12, 0, 1, 0, 0);
+          const bx = D.hinge === 'd' ? -dw : 0;
+          ctx.filter = 'none';
+          ctx.drawImage(n < 0.5 ? di.day : di.night, bx, 0, dw, dh);
+          ctx.globalAlpha = 0.25 * op; ctx.fillStyle = '#171b38'; ctx.fillRect(bx, 0, dw, dh);   // le battant s'assombrit en tournant
+          ctx.restore(); ctx.globalAlpha = 1;
+        }
         ctx.restore();
         continue;
       }
@@ -441,6 +496,10 @@ export class Renderer2D {
       if (!(w.lantern && w.lanternLit && !w.ghost) || this.wolfFx.get(w.id)?.on) continue;
       const [lx] = this.handPos(w);
       lights.push([lx, w.z - 8, w.id === v.myId ? v.lightR : 150, 'lan']);
+    }
+    if (n > 0.3) for (const s of vis) {
+      const op = s.door ? this.doorOpen(s.id, t) : 0;
+      if (op > 0.05) lights.push([s.x + (s.flip ? -1 : 1) * (-s.w / 2 + (s.door.x + s.door.w / 2) * s.s), s.z + 20, 120 * op, 'porte']);
     }
     const panes = [];
     if (n > 0.02) for (const s of vis) {
@@ -630,10 +689,10 @@ export class Renderer2D {
     }
     // loup : liseré lavande (et jade juste après la transformation), éclair, yeux qui brillent
     for (const e of eyes) {
-      const r0 = e.rim, tint = this.tinted(r0.d.img);
-      ctx.save(); ctx.translate(r0.x, r0.z); ctx.scale(r0.sx, r0.sy); ctx.rotate(r0.rot);
+      const r0 = e.rim, tint = this.tinted(r0.img);
+      ctx.save(); ctx.translate(r0.x, r0.z); ctx.scale(r0.sx, r0.sy);
       ctx.globalAlpha = 0.22 + Math.max(0, 1 - r0.age / 1.2) * 0.6;
-      ctx.drawImage(r0.age < 1.2 ? tint.jade : tint.lav, -r0.d.w * r0.d.fx, -r0.d.h, r0.d.w, r0.d.h);
+      ctx.drawImage(r0.age < 1.2 ? tint.jade : tint.lav, -r0.SZ / 2, -r0.SZ * 0.98, r0.SZ, r0.SZ);
       ctx.restore();
     }
     ctx.globalAlpha = 1;
@@ -645,6 +704,7 @@ export class Renderer2D {
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.z - 70, R, 0, Math.PI * 2); ctx.fill();
     }
     for (const e of eyes) {
+      if (e.ex === null) continue;
       const gr = ctx.createRadialGradient(e.ex, e.ez, 0, e.ex, e.ez, 16);
       gr.addColorStop(0, 'rgba(255, 220, 120, 0.95)'); gr.addColorStop(1, 'rgba(255, 191, 98, 0)');
       ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(e.ex, e.ez, 16, 0, Math.PI * 2); ctx.fill();
@@ -724,6 +784,9 @@ export class Renderer2D {
     if (!o) {
       const mk = (col) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; };
       o = { lav: mk('#6f5a9a'), jade: mk('#86dab0') };
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(39, 43, 99, 0.72)'; x.fillRect(0, 0, c.width, c.height);
+      o.night = c;
       this.tints.set(img, o);
     }
     return o;

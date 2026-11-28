@@ -58,6 +58,7 @@ for (const p of CARTE.props) {
   if (!p.solid) continue;
   if (p.solid === 'tronc') add({ t: 'e', cx: p.x, cz: p.z - 4, rx: 20 * p.s, rz: 10 * p.s, x0: p.x - 30, z0: p.z - 20, x1: p.x + 30, z1: p.z + 10 });
   else if (p.solid === 'petit') { const rx = 26 * p.s + 10; add({ t: 'e', cx: p.x, cz: p.z - 8, rx, rz: 14, x0: p.x - rx, z0: p.z - 24, x1: p.x + rx, z1: p.z + 8 }); }
+  else if (p.solid === 'boite') add({ t: 'e', cx: p.x, cz: p.z - 12, rx: p.hw, rz: 20, x0: p.x - p.hw, z0: p.z - 34, x1: p.x + p.hw, z1: p.z + 10 });
   else if (p.solid === 'barriere') { const hw = 165 * p.s; add({ t: 'r', x0: p.x - hw, z0: p.z - 18, x1: p.x + hw, z1: p.z - 2 }); }
 }
 

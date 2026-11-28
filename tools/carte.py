@@ -144,8 +144,8 @@ def in_place(x, z, m=0):
 
 # ---------------- objets du décor ----------------
 props = []
-def prop(kind, x, z, s=1.0, flip=None, solid=None):
-    props.append(dict(kind=kind, x=round(x), z=round(z), s=round(s, 2), flip=R.random() < 0.5 if flip is None else flip, solid=solid))
+def prop(kind, x, z, s=1.0, flip=None, solid=None, hw=None):
+    props.append(dict(kind=kind, x=round(x), z=round(z), s=round(s, 2), flip=R.random() < 0.5 if flip is None else flip, solid=solid, **({'hw': hw} if hw else {})))
 
 # arbres de la forêt : grille décalée hors de la bordure, jusqu'aux bords de la carte
 FOREST = ['sapin-l', 'sapin-l', 'sapin-s', 'pin-l', 'sapin-l', 'pin-s', 'chene-l', 'bouleau-l']
@@ -179,11 +179,10 @@ HIDE = [(1270, 1250, 'buisson-baies'), (1880, 1170, 'buisson-fleurs'), (1700, 16
         (2860, 1110, 'buisson-baies'), (380, 560, 'fougere'), (2100, 1560, 'buisson-baies'), (1350, 1820, 'fougere')]
 for x, z, k in HIDE: prop(k, x, z, 0.58, solid=None)
 # ferme : meules et clôtures près de la remise
-for x, z, k, s in [(380, 1080, 'meule-l', 0.7), (450, 1130, 'meule-s', 0.7), (690, 1080, 'fagot-l', 0.55), (300, 1170, 'meule-l', 0.62)]: prop(k, x, z, s, solid='petit')
+for x, z, k, s in [(380, 1080, 'meule-l', 0.7), (450, 1130, 'meule-s', 0.7), (300, 1170, 'meule-l', 0.62)]: prop(k, x, z, s, solid='petit')
 for i in range(5): prop('cloture-rondins', 250 + i * 104, 1235, 0.65, flip=False, solid='barriere')
 # objets de la place et des maisons
-for x, z, k, s in [(1330, 1150, 'tonneau-l', 0.7), (1360, 1185, 'tonneau-s', 0.7), (1790, 1240, 'panier-l', 0.6), (1810, 1215, 'panier-s', 0.6),
-                   (2200, 920, 'fagot-s', 0.75), (870, 950, 'tonneau-s', 0.7), (2060, 1390, 'panier-l', 0.6), (790, 1720, 'panier-s', 0.6),
+for x, z, k, s in [                   (2200, 920, 'fagot-s', 0.75), (870, 950, 'tonneau-s', 0.7), (2060, 1390, 'panier-l', 0.6), (790, 1720, 'panier-s', 0.6),
                    (720, 1745, 'tonneau-l', 0.7), (2400, 760, 'fagot-l', 0.8), (2380, 800, 'tonneau-l', 0.75)]: prop(k, x, z, s * 0.66, solid='petit')
 for x, z, k, s in [(2700, 1150, 'rocher-l', 0.9), (2860, 1240, 'rocher-s', 0.9), (2740, 1300, 'souche-l', 0.8), (2820, 1150, 'souche-s', 0.8),
                    (520, 430, 'souche-l', 0.8), (420, 520, 'rocher-s', 0.8), (1050, 1950, 'rocher-s', 0.7), (2350, 1700, 'rocher-l', 0.8), (2560, 1000, 'rocher-s', 0.8)]: prop(k, x, z, s * 0.72, solid='petit')
@@ -191,6 +190,14 @@ for x, z, k, s in [(2700, 1150, 'rocher-l', 0.9), (2860, 1240, 'rocher-s', 0.9),
 for bid in ['maison-4', 'maison-5']:
     b = B_BY[bid]
     prop('palissade', b['x'] + (190 if not b['flip'] else -190), b['z'] - 10, 0.55, flip=False, solid='barriere')
+
+# décor des missions (ressources HD) : largeur fixée dans meta.json, échelle 1
+for x, z, k, hw in [(1335, 1085, 'etal-plein', 90), (1795, 1275, 'etal-vide', 90), (740, 1035, 'bois-pile-grande', 65), (660, 1100, 'billot-hache', 35),
+                    (2200, 800, 'sacs-grain', 50), (2350, 1470, 'filet-peche', 55), (800, 1715, 'sechoir-herbes', 70), (2045, 1440, 'bois-pile-petite', 45)]:
+    prop(k, x, z, 1.0, flip=False, solid='boite', hw=hw)
+# lieux dans les clairières
+prop('pierres-levees', 470, 560, 1.0, flip=False)
+prop('camp-chasse', 2790, 1265, 1.0, flip=False)
 
 # lieux d'activité
 SPOTS = {

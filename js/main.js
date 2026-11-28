@@ -213,7 +213,8 @@ function onMsg(m) {
       for (const [id, x, z, f, mv, lan, inH, alive, w] of m.p) {
         const old = S.poses.get(id);
         if (old && old.inH !== inH && id !== S.me && (S.phase === 'jour' || S.phase === 'nuit')) {   // une porte claque dans le village
-          const h = HOUSES[S.byId.get(id)?.house ?? 0].door;
+          const H = HOUSES[S.byId.get(id)?.house ?? 0], h = H.door;
+          renderer.openDoor(H.id, performance.now() / 1000);
           audio.play('porte-ouvre', { x: h.x, z: h.z, range: 650, vol: 0.7 });
           setTimeout(() => audio.play('porte-ferme', { x: h.x, z: h.z, range: 650, vol: 0.7 }), 600);
         }
@@ -263,7 +264,7 @@ function onState(m) {
   if (me) {
     const wasIn = S.inHouse;
     S.inHouse = me.inHouse;
-    if (wasIn !== S.inHouse) { audio.play('porte-ouvre', { vol: 0.8 }); setTimeout(() => audio.play('porte-ferme', { vol: 0.75 }), 650); }
+    if (wasIn !== S.inHouse) { renderer.openDoor(HOUSES[me.house].id, performance.now() / 1000); audio.play('porte-ouvre', { vol: 0.8 }); setTimeout(() => audio.play('porte-ferme', { vol: 0.75 }), 650); }
   }
   if (prev !== m.phase) enterPhase(m.phase, prev);
   else if (m.phase.startsWith('reunion')) renderReunion();
@@ -465,6 +466,7 @@ const canvas = document.createElement('canvas');
 canvas.id = 'scene';
 $('#view').appendChild(canvas);
 const renderer = new Renderer2D(canvas);
+window.__R = renderer;
 let started = false, last = performance.now();
 renderer.load(); // on charge le village dès l'ouverture
 
