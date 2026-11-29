@@ -201,6 +201,11 @@ function renderLobby(m) {
 $('#btnStart').onclick = () => net.toHost({ t: 'start' });
 $('#btnCopy').onclick = () => {
   const url = `${location.origin}${location.pathname}?salle=${net.code}${net.local ? '&local=1' : ''}`;
+  // sur téléphone : menu de partage (WhatsApp, SMS…) ; sinon copie dans le presse-papiers
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    navigator.share({ title: 'Lupus Lupus', text: `Rejoins ma partie de Lupus Lupus (salle ${net.code}) :`, url }).catch(() => {});
+    return;
+  }
   navigator.clipboard?.writeText(url).then(() => toast('Lien copié !'), () => prompt('Lien à envoyer :', url));
 };
 
