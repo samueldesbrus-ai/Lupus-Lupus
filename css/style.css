@@ -357,3 +357,6 @@ body.ingame #btnChat { display: block; }
 
 #lobbyName { text-transform: none; letter-spacing: normal; font-size: 16px; text-align: left; padding: 8px 12px; min-width: 0; }
 .pseudo .btn { white-space: nowrap; }
+
+.seat.cap .pt::after { content: '⚓'; position: absolute; right: -2px; bottom: -2px; width: 26px; height: 26px; border-radius: 50%; background: var(--ambre); border: 2px solid var(--ink); font-size: 15px; line-height: 22px; text-align: center; }
+.seat.cap .pt { overflow: visible; }

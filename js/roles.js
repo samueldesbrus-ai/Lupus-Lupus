@@ -10,23 +10,23 @@ export const ROLES = {
   },
   'voyante': {
     name: 'Voyante', camp: 'village', ready: true,
-    power: "Une fois par nuit, découvre la carte d'un joueur (touche V).",
+    power: "Une fois par nuit, approche-toi d'un joueur et découvre sa carte (touche V). Il faut sortir et s'en approcher…",
   },
   'capitaine': {
-    name: 'Capitaine', camp: 'village', ready: true,
-    power: 'Ton vote compte double lors des réunions.',
+    name: 'Capitaine', camp: 'village', ready: true, election: true,
+    power: "Pas une carte : un titre. Au premier conseil, le village élit son capitaine, dont le vote comptera double. S'il meurt, on en élit un autre.",
   },
   'petite-fille': {
     name: 'Petite fille', camp: 'village', ready: true,
-    power: "La nuit, ta lanterne éclaire beaucoup plus loin : tu vois ce que les autres ne voient pas.",
+    power: "La nuit, ta lanterne éclaire plus loin, et tu peux épier par la fenêtre d'une maison pour voir qui s'y cache (touche V). Attention : on peut sentir ton regard…",
   },
   'chasseur': {
     name: 'Chasseur', camp: 'village', ready: true,
     power: "Si tu meurs, tu tires une dernière flèche sur le joueur de ton choix.",
   },
   'sorciere': {
-    name: 'Sorcière', camp: 'village', ready: false,
-    power: 'Une potion de vie, une potion de mort. (Bientôt)',
+    name: 'Sorcière', camp: 'village', ready: true,
+    power: "Une potion de vie : quand les loups frappent, tu es prévenue ; rejoins le corps avant l'aube pour le ranimer. Une potion de mort : empoisonne un joueur près de toi. Chacune une seule fois (touche V).",
   },
   'cupidon': {
     name: 'Cupidon', camp: 'village', ready: false,
@@ -54,7 +54,7 @@ export function dealRoles(n, enabled) {
   for (let i = 0; i < w; i++) deck.push('loup-garou');
   for (const r of SPECIALS) {
     if (deck.length >= n) break;
-    if (enabled[r] && ROLES[r].ready) deck.push(r);
+    if (enabled[r] && ROLES[r].ready && !ROLES[r].election) deck.push(r);
   }
   while (deck.length < n) deck.push('villageois');
   // mélange

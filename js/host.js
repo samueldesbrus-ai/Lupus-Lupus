@@ -9,6 +9,7 @@ const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.
 const KILL_COOLDOWN = 25000;
 const WOLF_TIME = 4200; // durée de la forme de loup après une attaque
 const SHOVE_RANGE = 90, SHOVE_CD = 6000;
+const SEE_RANGE = 150, SPY_RANGE = 170, POTION_RANGE = 95;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -24,7 +25,7 @@ export class Host {
     this.order = [];
     this.phase = 'lobby';
     this.settings = {
-      roles: { voyante: true, capitaine: true, 'petite-fille': true, chasseur: true },
+      roles: { voyante: true, capitaine: true, 'petite-fille': true, chasseur: true, sorciere: true },
       durations: { jour: 60, nuit: 90, debat: 90, vote: 30 },
     };
     this.bodies = [];
@@ -71,6 +72,9 @@ export class Host {
       case 'report': return this.report(p);
       case 'bell': return this.bell(p);
       case 'see': return this.see(p, this.players.get(m.target));
+      case 'spy': return this.spy(p, m.house | 0);
+      case 'potion': return this.potion(p, m.kind, m.target);
+      case 'elect': return this.elect(p, m.target);
       case 'vote': return this.vote(p, m.target);
       case 'shoot': return this.shoot(p, this.players.get(m.target));
       case 'shove': return this.shove(p, this.players.get(m.target));
@@ -227,6 +231,7 @@ export class Host {
 
   // ---------- Début de partie ----------
   start() {
+    this.captain = null;
     const ids = [...this.order];
     const deck = dealRoles(ids.length, this.settings.roles);
     const want = this.solo && this.settings.testRole;
@@ -243,7 +248,7 @@ export class Host {
     for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
     ids.forEach((id, i) => {
       const p = this.players.get(id);
-      Object.assign(p, { role: deck[i], alive: true, inHouse: false, house: spots[i], lastKill: 0, lantern: true, bellUsed: false, seenTonight: false, m: 0 });
+      Object.assign(p, { role: deck[i], alive: true, inHouse: false, house: spots[i], lastKill: 0, lantern: true, bellUsed: false, seenTonight: false, m: 0, usedLife: false, usedDeath: false, cause: null });
       const h = HOUSES[p.house];
       p.x = h.door.x + ((i % 3) - 1) * 40; p.z = h.door.z + 10;
       if (p.skin === undefined) p.skin = this.freeSkin();
@@ -267,6 +272,10 @@ export class Host {
     if (phase !== 'nuit') for (const p of this.players.values()) p.wolfUntil = 0;
     if (phase === 'nuit') for (const p of this.players.values()) { p.seenTonight = false; p.lantern = true; p.homebody = p.bot && p.role !== 'loup-garou' && Math.random() < 0.35; }
     if (phase === 'reunion-vote') this.botsVote();
+    if (phase === 'reunion-election') for (const b of this.players.values()) {
+      if (!b.bot || !b.alive) continue;
+      setTimeout(() => { if (this.phase === 'reunion-election') this.elect(b, pick([...this.players.values()].filter((q) => q.alive)).id); }, 1200 + Math.random() * 6000);
+    }
     if (phase === 'chasseur' && this.players.get(extra.hunter)?.bot) {
       setTimeout(() => {
         const h = this.players.get(extra.hunter);
@@ -280,7 +289,7 @@ export class Host {
   sendState() {
     this.net.toAll({
       t: 'state', phase: this.phase, remaining: this.endsAt ? this.endsAt - Date.now() : 0, day: this.day,
-      extra: this.extra,
+      extra: this.extra, captain: this.captain || null,
       bodies: this.bodies,
       players: this.order.filter((id) => this.players.has(id)).map((id) => {
         const p = this.players.get(id);
@@ -307,6 +316,7 @@ export class Host {
       case 'reunion-revel': return this.afterReveal();
       case 'reunion-debat': return this.setPhase('reunion-vote', d.vote, this.extra);
       case 'reunion-vote': return this.resolveVote();
+      case 'reunion-election': return this.resolveElection();
       case 'chasseur': return this.shoot(this.players.get(this.extra.hunter), null);
       case 'reunion-verdict': return this.nextDay();
     }
@@ -385,11 +395,13 @@ export class Host {
     p.wolfUntil = Date.now() + WOLF_TIME;
     p.x = v.x; p.z = v.z;
     this.die(v, 'loup');
-    this.bodies.push({ id: v.id, x: v.x, z: v.z, f: v.f });
+    this.bodies.push({ id: v.id, x: v.x, z: v.z, f: v.f, cause: 'loup' });
     this.pending.push(v.id);
     this.net.toOne(p.id, { t: 'killed', cooldown: KILL_COOLDOWN, x: v.x, z: v.z, wolf: WOLF_TIME });
     this.net.toOne(v.id, { t: 'devoured' });
     this.net.toAll({ t: 'cry', by: p.id, where: describe(v.x, v.z), x: Math.round(v.x), z: Math.round(v.z) });
+    for (const w of this.players.values()) if (w.role === 'sorciere' && w.alive && !w.usedLife && !w.bot)
+      this.net.toOne(w.id, { t: 'toast', text: `Les loups ont attaqué ${v.name}, ${describe(v.x, v.z)}. Rejoins son corps avant l'aube : ta potion de vie peut le ranimer.` });
     this.sendState();
     this.checkWin();
   }
@@ -408,8 +420,50 @@ export class Host {
 
   see(p, v) {
     if (this.phase !== 'nuit' || !v || !p.alive || p.role !== 'voyante' || p.seenTonight || v.id === p.id) return;
+    if (p.inHouse || v.inHouse || !v.alive || dist(p, v) > SEE_RANGE) return;   // il faut s'approcher
     p.seenTonight = true;
     this.net.toOne(p.id, { t: 'seen', id: v.id, name: v.name, role: v.role });
+  }
+
+  // Petite fille : épie par la fenêtre d'une maison, la nuit, et voit qui est dedans
+  spy(p, idx) {
+    if (this.phase !== 'nuit' || !p.alive || p.inHouse || p.role !== 'petite-fille') return;
+    const H = HOUSES[idx]; if (!H || dist(p, H.door) > SPY_RANGE) return;
+    const now = Date.now(); if (now - (p.lastSpy || 0) < 4000) return; p.lastSpy = now;
+    const inside = [...this.players.values()].filter((q) => q.alive && q.inHouse && q.house === idx);
+    const owners = [...this.players.values()].filter((q) => q.house === idx).map((q) => q.name);
+    this.net.toOne(p.id, { t: 'spied', house: idx, owners, inside: inside.map((q) => q.name) });
+    for (const q of inside) this.net.toOne(q.id, { t: 'toast', text: 'Une ombre passe derrière le volet… quelqu\'un vous observe.' });
+  }
+
+  // Sorcière : une potion de vie (ranime un corps tout juste dévoré), une potion de mort (empoisonne un voisin)
+  potion(p, kind, targetId) {
+    if (this.phase !== 'nuit' || !p.alive || p.inHouse || p.role !== 'sorciere') return;
+    if (kind === 'vie' && !p.usedLife) {
+      const b = this.bodies.find((b) => dist(p, b) < REPORT_RANGE);
+      const v = b && this.players.get(b.id);
+      if (!v || v.cause !== 'loup') return;
+      p.usedLife = true;
+      v.alive = true; v.cause = null; v.inHouse = false; v.x = b.x; v.z = b.z;
+      this.bodies = this.bodies.filter((x) => x !== b);
+      this.pending = this.pending.filter((id) => id !== v.id);
+      this.net.toOne(v.id, { t: 'revived', x: v.x, z: v.z });
+      this.net.toOne(p.id, { t: 'toast', text: `Ta potion de vie ranime ${v.name}.` });
+      this.net.toAll({ t: 'fx', k: 'vie', x: Math.round(v.x), z: Math.round(v.z) });
+      this.sendState();
+    }
+    if (kind === 'mort' && !p.usedDeath) {
+      const v = this.players.get(targetId);
+      if (!v || v === p || !v.alive || v.inHouse || dist(p, v) > POTION_RANGE) return;
+      p.usedDeath = true;
+      this.die(v, 'poison');
+      this.bodies.push({ id: v.id, x: v.x, z: v.z, f: v.f, cause: 'poison' });
+      this.pending.push(v.id);
+      this.net.toOne(v.id, { t: 'toast', text: 'Un goût amer… La sorcière t\'a empoisonné(e).' });
+      this.net.toOne(p.id, { t: 'toast', text: `${v.name} s'effondre sans un bruit.` });
+      this.sendState();
+      this.checkWin();
+    }
   }
 
   die(p, cause) {
@@ -444,8 +498,37 @@ export class Host {
       this.afterHunter = 'debat';
       return this.setPhase('chasseur', 20, { hunter: h, hunterName: this.players.get(h).name });
     }
+    if (this.settings.roles.capitaine && !this.players.get(this.captain)?.alive) {
+      this.evotes = new Map();
+      return this.setPhase('reunion-election', Math.max(20, this.settings.durations.vote), this.reunionInfo);
+    }
+    this.toDebate();
+  }
+  toDebate() {
     this.setPhase('reunion-debat', this.settings.durations.debat, this.reunionInfo);
     if (this.solo) this.botsTalk();
+  }
+
+  // Élection du capitaine : tout le monde vote, son vote comptera double ; on réélit s'il meurt
+  elect(p, target) {
+    if (this.phase !== 'reunion-election' || !p.alive || this.evotes.has(p.id)) return;
+    if (!this.players.get(target)?.alive) return;
+    this.evotes.set(p.id, target);
+    this.net.toAll({ t: 'votes', votes: [...this.evotes.entries()] });
+    if (this.evotes.size >= [...this.players.values()].filter((x) => x.alive).length) this.endsAt = Math.min(this.endsAt, Date.now() + 1500);
+  }
+  resolveElection() {
+    const tally = new Map();
+    for (const t of this.evotes.values()) tally.set(t, (tally.get(t) || 0) + 1);
+    const alive = [...this.players.values()].filter((x) => x.alive);
+    const max = Math.max(0, ...tally.values());
+    const top = max ? [...tally.entries()].filter(([, n]) => n === max).map(([id]) => id) : alive.map((x) => x.id);
+    this.captain = pick(top);
+    const c = this.players.get(this.captain);
+    this.net.toAll({ t: 'captain', id: c.id, name: c.name });
+    this.votes.clear();
+    this.net.toAll({ t: 'votes', votes: [] });
+    this.toDebate();
   }
 
   vote(p, target) {
@@ -460,7 +543,7 @@ export class Host {
   resolveVote() {
     const tally = new Map();
     for (const [voter, target] of this.votes) {
-      const w = this.players.get(voter)?.role === 'capitaine' ? 2 : 1;
+      const w = voter === this.captain ? 2 : 1;
       tally.set(target, (tally.get(target) || 0) + w);
     }
     let best = null, max = 0, tie = false;

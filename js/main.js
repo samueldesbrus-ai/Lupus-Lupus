@@ -261,7 +261,22 @@ function onMsg(m) {
       toast(m.out ? `${m.by} t'a bousculé(e) : ta lanterne s'est éteinte !` : `${m.by} t'a bousculé(e) !`, 2600);
       return;
     case 'fx':
+      if (m.k === 'vie') renderer.burst(m.x, m.z + 40, 30, ['#86dab0', '#fae8c4', '#a187b5']);
       if (m.k === 'bouscule') { audio.play('bouscule', { x: m.x, z: m.z, range: 600 }); renderer.burst(m.x, m.z + 40, 8, ['#fae8c4', '#dc9b46', '#a187b5']); }
+      return;
+    case 'spied': {
+      const who = m.inside.length ? `${m.inside.join(', ')} ${m.inside.length > 1 ? 'sont' : 'est'} à l'intérieur.` : 'Personne à l\'intérieur.';
+      toast(`Par la fenêtre de ${m.owners.join(' et ')} : ${who}`, 5200);
+      return;
+    }
+    case 'revived':
+      S.pos = { x: m.x, z: m.z }; S.lantern = true;
+      toast('Une lueur verte… La sorcière t\'a ramené(e) à la vie !', 5000);
+      return;
+    case 'captain':
+      S.captain = m.id;
+      toast(m.id === S.me ? 'Tu es élu(e) capitaine : ton vote comptera double.' : `${m.name} est élu(e) capitaine.`, 4000);
+      sfx.bell();
       return;
     case 'devoured': sfx.bite(); toast('Tu as été dévoré(e)… Tu erres désormais en fantôme.', 5000); return;
     case 'death':
@@ -286,6 +301,8 @@ function onMsg(m) {
 function onState(m) {
   const prev = S.phase;
   S.phase = m.phase;
+  if (prev !== m.phase) S.sel = null;
+  S.captain = m.captain;
   S.endsAt = performance.now() + m.remaining;
   S.day = m.day;
   S.extra = m.extra || {};
@@ -303,11 +320,12 @@ function onState(m) {
 }
 
 const REASONS = { matin: 'Le village se réveille.', corps: 'Un corps a été découvert !', cloche: 'La cloche a sonné !' };
-const CAUSES = { loup: 'Dévoré(e) par les loups cette nuit.', chasseur: 'Touché(e) par la flèche du chasseur.', parti: 'A quitté le village.', vote: 'Éliminé(e) par le village.' };
+const CAUSES = { poison: 'Empoisonné(e) pendant la nuit.', loup: 'Dévoré(e) par les loups cette nuit.', chasseur: 'Touché(e) par la flèche du chasseur.', parti: 'A quitté le village.', vote: 'Éliminé(e) par le village.' };
 
 function enterPhase(ph, prev) {
   const me = S.byId.get(S.me);
   if (ph === 'pioche') {
+    S.usedLife = S.usedDeath = false; S.captain = null;
     show('game');
     $('#rChatLog').innerHTML = '';
     init2D();
@@ -376,15 +394,16 @@ function enterPhase(ph, prev) {
 const BASE = document.documentElement.dataset.base || '';
 const sheetUrl = (p) => `${BASE}assets/sprites/${renderer.skinId(p.skin ?? S.players.indexOf(p))}/repos.webp`;
 const icon = (k) => `${BASE}assets/ui/ico-${k}.webp`;
-const STAGES = { 'reunion-revel': ['Révélations…', 'aube'], 'reunion-debat': ['Débattez : qui ment ?', 'parole'], 'reunion-vote': ['Choisis un suspect, puis confirme', 'vote'], 'reunion-verdict': ['Verdict', 'vote'], chasseur: ['Le chasseur tire…', 'oeil'] };
+const STAGES = { 'reunion-election': ['Élisez votre capitaine : son vote comptera double', 'vote'], 'reunion-revel': ['Révélations…', 'aube'], 'reunion-debat': ['Débattez : qui ment ?', 'parole'], 'reunion-vote': ['Choisis un suspect, puis confirme', 'vote'], 'reunion-verdict': ['Verdict', 'vote'], chasseur: ['Le chasseur tire…', 'oeil'] };
 
 function renderReunion() {
   if (!S.phase.startsWith('reunion') && S.phase !== 'chasseur') return;
   const me = S.byId.get(S.me);
   const voted = S.votes.has(S.me);
-  const canVote = S.phase === 'reunion-vote' && me?.alive && !voted;
+  const election = S.phase === 'reunion-election';
+  const canVote = (S.phase === 'reunion-vote' || election) && me?.alive && !voted;
   const [stage, ic] = STAGES[S.phase] || ['', 'vote'];
-  $('#rStage').textContent = S.phase === 'reunion-vote' && voted ? 'Ton galet est posé. On attend les autres…' : stage;
+  $('#rStage').textContent = canVote || !voted || !(S.phase === 'reunion-vote' || election) ? stage : 'Ton galet est posé. On attend les autres…';
   $('#rIcon').src = icon(S.phase === 'reunion-revel' && S.extra.reason === 'cloche' ? 'cloche' : ic);
   const tally = new Map();
   for (const [voter, target] of S.votes) {
@@ -397,17 +416,18 @@ function renderReunion() {
     const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
     const x = 50 + Math.cos(a) * (portrait ? 38 : 40), y = 52 + Math.sin(a) * (portrait ? 40 : 37);
     const role = !p.alive ? S.known.get(p.id) : null;
-    const cls = ['seat', p.alive ? '' : 'dead', canVote && p.alive && p.id !== S.me ? 'votable' : '', (S.sel === p.id && !voted) || S.votes.get(S.me) === p.id ? 'sel' : '',
+    const cls = ['seat', p.alive ? '' : 'dead', canVote && p.alive && (election || p.id !== S.me) ? 'votable' : '', p.id === S.captain && p.alive ? 'cap' : '', (S.sel === p.id && !voted) || S.votes.get(S.me) === p.id ? 'sel' : '',
       p.id === S.me ? 'me' : '', S.phase === 'reunion-verdict' && S.extra.out === p.id ? 'out' : ''].join(' ');
     const peb = (tally.get(p.id) || []).map((vid) => `<span class="pebble" title="${esc(S.byId.get(vid)?.name)}" style="background:${S.byId.get(vid)?.color}"></span>`).join('');
     return `<div class="${cls}" data-id="${p.id}" style="left:${x}%;top:${y}%"><div class="pt" style="background-image:url('${sheetUrl(p)}')"></div>${role ? `<img class="card" src="${cardUrl(role)}" alt="">` : ''}<div class="nm">${esc(p.name)}</div><div class="pebbles">${peb}</div></div>`;
   }).join('');
   $('#rSeats').querySelectorAll('.seat.votable').forEach((el) => { el.onclick = () => { S.sel = el.dataset.id; sfx.click(); renderReunion(); }; });
   const conf = $('#btnConfirm'), skip = $('#btnSkip');
-  conf.style.display = skip.style.display = S.phase === 'reunion-vote' && me?.alive ? '' : 'none';
+  conf.style.display = (S.phase === 'reunion-vote' || election) && me?.alive ? '' : 'none';
+  skip.style.display = S.phase === 'reunion-vote' && me?.alive ? '' : 'none';
   conf.disabled = !canVote || !S.sel;
-  conf.textContent = voted ? 'Vote confirmé' : S.sel ? `Confirmer : ${S.byId.get(S.sel)?.name}` : 'Confirmer le vote';
-  conf.onclick = () => { if (canVote && S.sel) { net.toHost({ t: 'vote', target: S.sel }); sfx.vote(); } };
+  conf.textContent = voted ? 'Vote confirmé' : S.sel ? `${election ? 'Élire' : 'Confirmer'} : ${S.byId.get(S.sel)?.name}` : election ? 'Choisis ton capitaine' : 'Confirmer le vote';
+  conf.onclick = () => { if (canVote && S.sel) { net.toHost({ t: election ? 'elect' : 'vote', target: S.sel }); sfx.vote(); } };
   skip.disabled = !canVote;
   skip.textContent = `S'abstenir${tally.get('skip') ? ` (${tally.get('skip').length})` : ''}`;
   skip.onclick = () => canVote && net.toHost({ t: 'vote', target: 'skip' });
@@ -608,7 +628,37 @@ function currentActions() {
       run: () => { if (cd) return; S.shoveAt = performance.now() + 6000; net.toHost({ t: 'shove', target: near.id }); } });
   }
   if (S.bodies.some((b) => dist(S.pos, b) < RANGE.report)) acts.push({ key: 'R', icon: 'parole', label: 'Signaler le corps', run: () => net.toHost({ t: 'report' }) });
-  if (night && S.role === 'voyante' && !S.seenTonight) acts.push({ key: 'V', icon: 'oeil', label: 'Sonder un joueur', run: () => openPicker('Quelle carte veux-tu découvrir ?', (id) => net.toHost({ t: 'see', target: id })) });
+  // joueur vivant, dehors, le plus proche
+  const nearest = (R) => {
+    let best = null, bd = R;
+    for (const p of S.players) {
+      if (!p.alive || p.id === S.me) continue;
+      const q = S.poses.get(p.id); if (!q || q.inH) continue;
+      const d = dist(S.pos, q); if (d < bd) { bd = d; best = p; }
+    }
+    return best;
+  };
+  if (night && S.role === 'voyante' && !S.seenTonight) {
+    const t = nearest(150);
+    acts.push(t ? { key: 'V', icon: 'oeil', label: `Sonder ${esc(t.name)}`, run: () => net.toHost({ t: 'see', target: t.id }) }
+      : { key: 'V', icon: 'oeil', label: 'Approche-toi de quelqu\'un pour le sonder', disabled: true, run: () => {} });
+  }
+  if (night && S.role === 'petite-fille') {
+    let hi = -1, hd = 170;
+    HOUSES.forEach((H, i) => { const d = dist(S.pos, H.door); if (d < hd) { hd = d; hi = i; } });
+    if (hi >= 0) {
+      const owners = S.players.filter((p) => p.house === hi).map((p) => p.name);
+      acts.push({ key: 'V', icon: 'oeil', label: `Épier chez ${esc(owners.join(' et ') || 'personne')}`, run: () => net.toHost({ t: 'spy', house: hi }) });
+    }
+  }
+  if (night && S.role === 'sorciere') {
+    const body = S.bodies.find((b) => b.cause === 'loup' && dist(S.pos, b) < RANGE.report);
+    if (body && !S.usedLife) acts.push({ key: 'V', icon: 'potion', label: `Potion de vie : ranimer ${esc(S.byId.get(body.id)?.name || '')}`, run: () => { S.usedLife = true; net.toHost({ t: 'potion', kind: 'vie' }); } });
+    else if (!S.usedDeath) {
+      const t = nearest(95);
+      if (t) acts.push({ key: 'V', icon: 'potion', cls: 'wolf', label: `Potion de mort sur ${esc(t.name)}`, run: () => { S.usedDeath = true; net.toHost({ t: 'potion', kind: 'mort', target: t.id }); } });
+    }
+  }
   if (night && !S.wolfMe) acts.push({ key: 'L', icon: 'lanterne', label: S.lantern ? 'Éteindre la lanterne' : 'Allumer la lanterne', run: () => { S.lantern = !S.lantern; net.toHost({ t: 'lantern', on: S.lantern }); sfx.click(); } });
   return acts;
 }
@@ -633,7 +683,7 @@ function renderActions() {
 
 // ====================== Boucle ======================
 let sendT = 0, hudT = 0;
-const PHASE_NAMES = { pioche: 'Distribution', jour: 'Jour', nuit: 'Nuit', 'reunion-revel': 'Conseil', 'reunion-debat': 'Débat', 'reunion-vote': 'Vote', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur', fin: 'Fin' };
+const PHASE_NAMES = { 'reunion-election': 'Élection', pioche: 'Distribution', jour: 'Jour', nuit: 'Nuit', 'reunion-revel': 'Conseil', 'reunion-debat': 'Débat', 'reunion-vote': 'Vote', 'reunion-verdict': 'Verdict', chasseur: 'Le chasseur', fin: 'Fin' };
 const smooth = new Map();
 
 // L'heure du village découle de l'avancée de la phase : aube → plein jour → heure dorée → crépuscule → nuit.
@@ -746,7 +796,7 @@ function loop(now) {
       id: p.id, x: sm.x, z: sm.z, dir, moving, skin: renderer.skinId(p.skin ?? i), ghost,
       lantern: lanternOut && !ghost && !wolf, lanternLit: isMe ? S.lantern : !!q.lan,
       color: p.color,
-      label: (!night || isMe || ally || ghost) ? (hr ? `${p.name} · ${ROLES[hr].name}` : p.name) : null,
+      label: (!night || isMe || ally || ghost) ? (p.id === S.captain && p.alive ? '⚓ ' : '') + (hr ? `${p.name} · ${ROLES[hr].name}` : p.name) : null,
       labelColor: ally && night ? '#e79bb4' : null,
     });
   });
