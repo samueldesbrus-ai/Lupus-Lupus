@@ -14,6 +14,15 @@ export const BELL = { x: CARTE.spots.cloche.x, z: CARTE.spots.cloche.z };
 export const HALL = { ...BY.halle.door };
 export const SPOTS = CARTE.spots;
 
+// Postes de l'épreuve du colporteur (un mini-jeu chacun)
+export const STATIONS = [
+  { id: 'puits', x: CARTE.spots.puits.x, z: CARTE.spots.puits.z, label: "Tirer de l'eau", obj: 'bol', son: 'seau' },
+  { id: 'bois', x: 690, z: 1145, label: 'Fendre du bois', obj: 'buches', son: 'hache' },
+  { id: 'moulin', x: CARTE.spots.moulin.x, z: CARTE.spots.moulin.z, label: 'Moudre le grain', obj: 'sac', son: 'seau' },
+  { id: 'herbes', x: 845, z: 1765, label: 'Trier les herbes', obj: 'panier', son: 'carte' },
+];
+export const STATION_RANGE = 115;
+
 export const SPEED = 230; // pixels par seconde
 export const RANGE = { kill: 78, report: 100, house: 60, bell: 120 };
 

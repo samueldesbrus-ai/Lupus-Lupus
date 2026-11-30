@@ -6,7 +6,7 @@ import { Renderer2D, ambiance } from './render2d.js';
 import { Cards } from './cards.js';
 import { sfx, audio } from './audio.js';
 import { CARTE } from './carte.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge } from './world2d.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -19,7 +19,7 @@ const S = {
   endsAt: 0, day: 0, bodies: [], extra: {}, votes: new Map(), known: new Map(),
   killReadyAt: 0, seenTonight: false, lantern: true, inHouse: false,
   pos: { x: 0, z: 0 }, f: 0, moving: false, poses: new Map(), settings: null, lobbyPlayers: [],
-  hour: 6.6, reunionHour: 9, sel: null, lunge: null, bubbles: new Map(),
+  hour: 6.6, reunionHour: 9, sel: null, lunge: null, bubbles: new Map(), myTasks: new Set(), quest: null,
 };
 window.__S = S; // debug
 window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; } };
@@ -278,6 +278,17 @@ function onMsg(m) {
       toast(m.id === S.me ? 'Tu es élu(e) capitaine : ton vote comptera double.' : `${m.name} est élu(e) capitaine.`, 4000);
       sfx.bell();
       return;
+    case 'clue': {
+      tableau('place-jour', 'Le colporteur a parlé', `« ${m.text} »`, 6500);
+      const d = document.createElement('div'); d.innerHTML = `<b>Le colporteur</b> ${esc(m.text)}`; $('#rChatLog').appendChild(d);
+      sfx.bell();
+      return;
+    }
+    case 'sabotage':
+      toast(`Quelqu'un a saboté le poste « ${m.label} » (${describe(m.x, m.z)}) ! La commande recule.`, 5000);
+      audio.play('bouscule', { x: m.x, z: m.z, range: 2500, vol: 0.9 });
+      renderer.burst(m.x, m.z + 30, 18, ['#893748', '#52366d', '#dc9b46']);
+      return;
     case 'devoured': sfx.bite(); toast('Tu as été dévoré(e)… Tu erres désormais en fantôme.', 5000); return;
     case 'death':
       S.known.set(m.id, m.role);
@@ -303,6 +314,8 @@ function onState(m) {
   S.phase = m.phase;
   if (prev !== m.phase) S.sel = null;
   S.captain = m.captain;
+  if (!m.quest) S.myTasks = new Set();
+  S.quest = m.quest;
   S.endsAt = performance.now() + m.remaining;
   S.day = m.day;
   S.extra = m.extra || {};
@@ -353,6 +366,7 @@ function enterPhase(ph, prev) {
     sfx.rooster();
     if (prev === 'pioche') Cards.clear();
     if (prev === 'pioche') tableau('prairie', 'Premier jour', 'Le soleil se lève sur le village. Parmi vous, des loups…');
+    else if (S.quest) tableau('rue-jour', 'Le colporteur est au village', "Remplissez sa commande avant la nuit (eau, bois, grain, herbes) : il dira ce qu'il a vu…", 3400);
     else tableau('place-jour', 'Le jour se lève', `Jour ${S.day} : au travail, et ouvrez l'œil.`);
   }
   if (ph === 'nuit') {
@@ -579,6 +593,7 @@ $('#chatBar').onsubmit = (e) => {
 $('#chatIn').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#chatBar').classList.remove('show'); $('#chatIn').blur(); } });
 
 addEventListener('keydown', (e) => {
+  if (mini.on && e.target.tagName !== 'INPUT') { if (e.key.toLowerCase() === 'e' || e.key === ' ') { miniHit(); e.preventDefault(); } if (e.key === 'Escape') closeMini(); return; }
   if (e.key === 'Enter' && e.target.tagName !== 'INPUT' && S.phase && S.phase !== 'home' && S.phase !== 'lobby') { openChat(); e.preventDefault(); return; }
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.key.toLowerCase());
@@ -591,7 +606,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
 
-const canMove = () => (S.phase === 'jour' || S.phase === 'nuit') && !S.inHouse && !$('#picker').classList.contains('show');
+const canMove = () => (S.phase === 'jour' || S.phase === 'nuit') && !S.inHouse && !$('#picker').classList.contains('show') && !mini.on;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 function currentActions() {
@@ -616,6 +631,15 @@ function currentActions() {
   const h = HOUSES[me.house];
   if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', icon: 'porte', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
   if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', icon: 'cloche', label: 'Sonner la cloche', run: () => net.toHost({ t: 'bell' }) });
+  if (S.phase === 'jour' && S.quest && !S.quest.ok && me.alive) {
+    const st = STATIONS.find((s) => dist(S.pos, s) < STATION_RANGE);
+    if (st) {
+      const left = Math.max(0, (S.quest.broken[st.id] || 0) - Date.now());
+      if (left > 0) acts.push({ key: 'E', icon: null, label: `Poste saboté (${Math.ceil(left / 1000)} s)`, disabled: true, run: () => {} });
+      else if (!S.myTasks.has(st.id) || S.role === 'loup-garou') acts.push({ key: 'E', img: `assets/ui/obj-${st.obj}.webp`, label: `${st.label}${S.myTasks.has(st.id) ? '' : ' (commande)'}`, run: () => openMini(st) });
+      else acts.push({ key: 'E', label: 'Déjà fait ici : essaie un autre poste', disabled: true, run: () => {} });
+    }
+  }
   if (S.phase === 'jour' || S.phase === 'nuit') {
     let near = null, nd = 85;
     for (const p of S.players) {
@@ -674,12 +698,51 @@ function renderActions() {
   for (const a of acts) {
     const b = document.createElement('button');
     b.className = 'btn ' + (a.cls || '');
-    b.innerHTML = `${a.icon ? `<img class="ai" src="${icon(a.icon)}" alt="">` : ''}<kbd>${a.key}</kbd> ${a.label}`;
+    b.innerHTML = `${a.icon ? `<img class="ai" src="${icon(a.icon)}" alt="">` : a.img ? `<img class="ai" src="${BASE}${a.img}" alt="">` : ''}<kbd>${a.key}</kbd> ${a.label}`;
     b.disabled = !!a.disabled;
     b.onclick = () => a.run();
     el.appendChild(b);
   }
 }
+
+// ====================== Mini-jeu des postes ======================
+// Une aiguille va et vient : il faut frapper 3 fois quand elle passe dans la zone verte.
+const mini = { on: false };
+function openMini(st) {
+  Object.assign(mini, { on: true, st, hits: 0, t0: performance.now(), zone: 0.2 + Math.random() * 0.55, speed: 2.2 + Math.random() * 0.8 });
+  $('#miniImg').src = `${BASE}assets/ui/obj-${st.obj}.webp`;
+  $('#miniTitle').textContent = st.label;
+  $('#miniSab').style.display = S.role === 'loup-garou' ? '' : 'none';
+  $('#mini').classList.add('show');
+  miniHint();
+}
+function miniHint() { $('#miniHint').textContent = `Frappe quand l'aiguille est dans le vert : ${mini.hits}/3`; document.querySelector('.mini-zone').style.cssText = `left:${mini.zone * 100}%;width:18%`; }
+function closeMini() { mini.on = false; $('#mini').classList.remove('show'); }
+function miniPos() { const t = (performance.now() - mini.t0) / 1000; return (Math.sin(t * mini.speed - Math.PI / 2) + 1) / 2; }
+function miniHit() {
+  if (!mini.on) return;
+  const p = miniPos();
+  if (p >= mini.zone && p <= mini.zone + 0.18) {
+    mini.hits++;
+    audio.play(mini.st.son, { vol: 0.8 });
+    if (mini.hits >= 3) {
+      S.myTasks.add(mini.st.id);
+      net.toHost({ t: 'task', station: mini.st.id });
+      toast('Bien joué : la commande avance !', 2200);
+      closeMini(); return;
+    }
+    mini.zone = 0.05 + Math.random() * 0.75; mini.speed += 0.35;
+  } else {
+    mini.hits = Math.max(0, mini.hits - 1);
+    const bar = document.querySelector('.mini-bar'); bar.classList.remove('miss'); void bar.offsetWidth; bar.classList.add('miss');
+    sfx.click();
+  }
+  miniHint();
+}
+$('#miniHit').onclick = miniHit;
+window.__mini = mini;
+$('#miniQuit').onclick = closeMini;
+$('#miniSab').onclick = () => { if (!mini.on) return; net.toHost({ t: 'task', station: mini.st.id, sabotage: true }); toast('Sabotage fait… éloigne-toi sans te faire remarquer.', 3000); closeMini(); };
 
 // ====================== Boucle ======================
 let sendT = 0, hudT = 0;
@@ -726,6 +789,10 @@ function loop(now) {
   const amb = ambiance(S.hour);
 
   audio.listen(S.pos.x, S.pos.z);
+  if (mini.on) {
+    if (S.phase !== 'jour' || !S.quest || S.quest.ok || S.inHouse) closeMini();
+    else document.querySelector('.mini-needle').style.left = `${miniPos() * 100}%`;
+  }
 
   // déplacement
   let dx = 0, dz = 0;
@@ -805,6 +872,7 @@ function loop(now) {
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
   if (!NORENDER) renderer.draw({
     walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead, bubbles: S.bubbles,
+    stations: S.phase === 'jour' && S.quest && !S.quest.ok ? STATIONS.map((s) => ({ ...s, state: S.myTasks.has(s.id) ? 'done' : (S.quest.broken[s.id] || 0) > Date.now() ? 'broken' : 'todo' })) : null,
     lightR: S.role === 'petite-fille' ? 400 : 290,
     homeIdx: me?.house, compass: me?.alive && !S.inHouse && (S.phase === 'pioche' || (S.phase === 'nuit') || (S.phase === 'jour' && S.hour > 17.8)),
   });
@@ -824,6 +892,19 @@ function loop(now) {
     $('#dayNum').textContent = S.day ? `Jour ${S.day} · ${Math.floor(S.hour)} h` : '';
     renderInside();
     renderActions();
+    const Q = S.quest, qel = $('#quest');
+    qel.classList.toggle('show', !!Q && S.phase === 'jour');
+    document.body.classList.toggle('quest-on', !!Q && S.phase === 'jour');
+    if (Q) {
+      qel.classList.toggle('ok', Q.ok);
+      $('#questTxt').textContent = Q.ok ? 'Commande livrée : le colporteur a parlé !' : `Commande du colporteur : ${Q.done}/${Q.need}`;
+      $('#questFill').style.width = `${Math.min(100, (Q.done / Q.need) * 100)}%`;
+      const sig = STATIONS.map((s) => (S.myTasks.has(s.id) ? 'd' : (Q.broken[s.id] || 0) > Date.now() ? 'b' : 'o')).join('');
+      if (qel.dataset.sig !== sig) {
+        qel.dataset.sig = sig;
+        $('#questPosts').innerHTML = STATIONS.map((s, i) => `<img class="${sig[i] === 'd' ? 'done' : sig[i] === 'b' ? 'broken' : ''}" src="${BASE}assets/ui/obj-${s.obj}.webp" title="${s.label}" alt="">`).join('');
+      }
+    }
     const fx = S.pos.x, fz = S.pos.z;
     let fd = 1e9; for (const [ex, ez] of CARTE.edge) fd = Math.min(fd, Math.hypot(ex - fx, ez - fz));
     const mood = !S.phase || S.phase === 'home' || S.phase === 'lobby' ? 'menu'

@@ -360,3 +360,34 @@ body.ingame #btnChat { display: block; }
 
 .seat.cap .pt::after { content: '⚓'; position: absolute; right: -2px; bottom: -2px; width: 26px; height: 26px; border-radius: 50%; background: var(--ambre); border: 2px solid var(--ink); font-size: 15px; line-height: 22px; text-align: center; }
 .seat.cap .pt { overflow: visible; }
+
+/* épreuve du colporteur */
+#quest { position: fixed; left: 50%; top: 62px; transform: translateX(-50%) rotate(-0.6deg); z-index: 12; display: none; align-items: center; gap: 10px; padding: 6px 12px 6px 6px; background: rgba(255, 246, 228, 0.95); border: 3px solid var(--ink); border-radius: 14px; box-shadow: var(--shadow); }
+#quest.show { display: flex; }
+#quest > img { width: 40px; height: 40px; }
+#questTxt { font-weight: 600; font-size: 14px; white-space: nowrap; }
+.qbar { width: 190px; height: 10px; border-radius: 6px; background: #e8d4b0; border: 2px solid var(--ink); overflow: hidden; margin-top: 3px; }
+#questFill { height: 100%; width: 0; background: linear-gradient(90deg, var(--paille), var(--ambre)); transition: width 0.5s; }
+#quest.ok #questFill { background: var(--jade); }
+#questPosts { display: flex; gap: 4px; }
+#questPosts img { width: 28px; height: 28px; border-radius: 50%; background: #f2dfbd; border: 2px solid var(--ink); padding: 2px; }
+#questPosts img.done { border-color: #3f8f5a; background: #cdeccf; }
+#questPosts img.broken { border-color: var(--wine); background: #f3c3c8; filter: grayscale(0.6); }
+#mini { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 46; display: none; }
+#mini.show { display: block; animation: miniIn 0.25s ease; }
+@keyframes miniIn { from { transform: translate(-50%, 30px); opacity: 0; } }
+.mini-card { display: flex; gap: 12px; align-items: center; width: min(92vw, 520px); padding: 12px 14px; background: var(--paper2); border: 3px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow); }
+#miniImg { width: 72px; height: 72px; }
+.mini-body { flex: 1; min-width: 0; }
+#miniTitle { font: 400 20px 'Luckiest Guy', sans-serif; color: var(--wine); }
+.mini-bar { position: relative; height: 22px; margin: 6px 0; border-radius: 12px; background: #e8d4b0; border: 3px solid var(--ink); overflow: hidden; }
+.mini-zone { position: absolute; top: 0; bottom: 0; background: #8fd39f; border-left: 2px solid #3f8f5a; border-right: 2px solid #3f8f5a; }
+.mini-needle { position: absolute; top: -2px; bottom: -2px; width: 6px; margin-left: -3px; background: var(--ink); border-radius: 3px; }
+.mini-bar.miss { animation: miss 0.3s; }
+@keyframes miss { 25% { transform: translateX(-6px); background: #f3c3c8; } 75% { transform: translateX(6px); } }
+#miniHint { font-size: 13px; }
+.mini-btns { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+@media (max-width: 600px) { #quest { top: 56px; } .qbar { width: 120px; } #questPosts img { width: 22px; height: 22px; } }
+
+body.quest-on #toast { top: 118px; }
+@media (max-width: 600px) { body.quest-on #toast { top: 108px; } }

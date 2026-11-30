@@ -764,6 +764,23 @@ export class Renderer2D {
       }
     }
 
+    // ---------- postes de l'épreuve du colporteur
+    if (v.stations) {
+      this.objImg = this.objImg || {};
+      for (const st of v.stations) {
+        if (!inView(st.x - 40, st.z - 200, st.x + 40, st.z + 20)) continue;
+        let im = this.objImg[st.obj];
+        if (!im) { im = this.objImg[st.obj] = new Image(); im.src = BASE + `assets/ui/obj-${st.obj}.webp`; }
+        const y = st.z - 150 + Math.sin(t * 2.2 + st.x) * 6;
+        ctx.fillStyle = st.state === 'done' ? '#cdeccf' : st.state === 'broken' ? '#f3c3c8' : '#fff6e4';
+        ctx.strokeStyle = '#171b38'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(st.x, y, 27, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(st.x - 8, y + 24); ctx.lineTo(st.x, y + 38); ctx.lineTo(st.x + 8, y + 24); ctx.fill();
+        if (im.complete && im.naturalWidth) { ctx.globalAlpha = st.state === 'broken' ? 0.5 : 1; ctx.drawImage(im, st.x - 21, y - 21, 42, 42); ctx.globalAlpha = 1; }
+        if (st.state === 'done') { ctx.strokeStyle = '#2e7d4a'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(st.x + 8, y + 10); ctx.lineTo(st.x + 15, y + 18); ctx.lineTo(st.x + 28, y + 2); ctx.stroke(); }
+      }
+    }
+
     // ---------- boussole vers sa maison
     if (v.compass && v.homeIdx !== undefined && this.icoDoor) {
       const h = HOUSES[v.homeIdx].door;

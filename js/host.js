@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
 import { dealRoles, ROLES } from './roles.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe } from './world2d.js';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -75,6 +75,7 @@ export class Host {
       case 'spy': return this.spy(p, m.house | 0);
       case 'potion': return this.potion(p, m.kind, m.target);
       case 'elect': return this.elect(p, m.target);
+      case 'task': return this.task(p, m.station, !!m.sabotage);
       case 'vote': return this.vote(p, m.target);
       case 'shoot': return this.shoot(p, this.players.get(m.target));
       case 'shove': return this.shove(p, this.players.get(m.target));
@@ -191,6 +192,26 @@ export class Host {
         }
       }
       if (p.role !== 'loup-garou' && this.bodies.some((b) => dist(p, b) < REPORT_RANGE) && Math.random() < 0.08) { this.report(p); return; }
+      const Q = this.quest;
+      if (!night && Q && !Q.ok) {
+        const done = Q.did.get(p.id) || new Set();
+        const now = Date.now();
+        if (!p.station || done.has(p.station) || (Q.broken[p.station] || 0) > now) {
+          const free = STATIONS.filter((s) => !done.has(s.id) && (Q.broken[s.id] || 0) < now);
+          p.station = free.length && Math.random() < 0.7 ? pick(free).id : null;
+        }
+        const st = STATIONS.find((s) => s.id === p.station);
+        if (st) {
+          goal = p.goal = st;
+          if (dist(p, st) < STATION_RANGE * 0.6) {
+            p.wait = 3500 + Math.random() * 2500;
+            const sab = p.role === 'loup-garou' && Math.random() < 0.4;
+            setTimeout(() => this.task(p, st.id, sab), p.wait - 200);
+            p.station = null;
+            continue;
+          }
+        }
+      }
       if (!goal || dist(p, goal) < 14 || (p.stuck || 0) > 12) {
         p.goal = goal = this.randomGoal();
         p.stuck = 0;
@@ -270,6 +291,14 @@ export class Host {
     this.extra = extra;
     this.phaseStart = Date.now();
     if (phase !== 'nuit') for (const p of this.players.values()) p.wolfUntil = 0;
+    if (this.quest && phase !== 'jour') {   // la journée s'achève : commande ratée ?
+      if (!this.quest.ok) this.net.toAll({ t: 'toast', text: 'Le colporteur repart les mains vides… Il ne dira rien de ce qu\'il a vu.' });
+      this.quest = null;
+    }
+    if (phase === 'jour' && this.settings.quests !== false && this.day >= 2 && (this.day - 2) % 3 === 0) {
+      const alive = [...this.players.values()].filter((p) => p.alive).length;
+      this.quest = { need: Math.max(4, Math.round(alive * 1.25)), done: 0, ok: false, broken: {}, did: new Map() };
+    }
     if (phase === 'nuit') for (const p of this.players.values()) { p.seenTonight = false; p.lantern = true; p.homebody = p.bot && p.role !== 'loup-garou' && Math.random() < 0.35; }
     if (phase === 'reunion-vote') this.botsVote();
     if (phase === 'reunion-election') for (const b of this.players.values()) {
@@ -290,6 +319,7 @@ export class Host {
     this.net.toAll({
       t: 'state', phase: this.phase, remaining: this.endsAt ? this.endsAt - Date.now() : 0, day: this.day,
       extra: this.extra, captain: this.captain || null,
+      quest: this.quest ? { need: this.quest.need, done: this.quest.done, ok: this.quest.ok, broken: this.quest.broken } : null,
       bodies: this.bodies,
       players: this.order.filter((id) => this.players.has(id)).map((id) => {
         const p = this.players.get(id);
@@ -369,6 +399,43 @@ export class Host {
         b.lastChat = 0;
       }, 1500 + Math.random() * (this.settings.durations.debat * 800));
     }
+  }
+
+  // Épreuve du colporteur : chaque poste réussi fait avancer la commande ; un loup peut saboter
+  task(p, sid, sabotage) {
+    const Q = this.quest, st = STATIONS.find((s) => s.id === sid);
+    if (!Q || Q.ok || this.phase !== 'jour' || !st || !p.alive || p.inHouse || dist(p, st) > STATION_RANGE + 30) return;
+    const now = Date.now();
+    if ((Q.broken[sid] || 0) > now) return;
+    if (sabotage) {
+      if (p.role !== 'loup-garou') return;
+      Q.done = Math.max(0, Q.done - 2);
+      Q.broken[sid] = now + 30000;
+      setTimeout(() => { if (this.quest === Q) this.net.toAll({ t: 'sabotage', station: sid, label: st.label, x: st.x, z: st.z }); }, 1500);
+    } else {
+      const mine = Q.did.get(p.id) || new Set();
+      if (mine.has(sid)) return;
+      mine.add(sid); Q.did.set(p.id, mine);
+      Q.done++;
+      if (Q.done >= Q.need) { Q.ok = true; this.clue(); }
+    }
+    this.sendState();
+  }
+
+  // L'indice du colporteur : « parmi ces trois joueurs, il y a au moins un loup »
+  clue() {
+    const alive = [...this.players.values()].filter((p) => p.alive);
+    const wolves = alive.filter((p) => p.role === 'loup-garou'), others = alive.filter((p) => p.role !== 'loup-garou');
+    if (!wolves.length) return;
+    let text;
+    if (others.length >= 2) {
+      const w = pick(wolves), a = pick(others), b = pick(others.filter((x) => x !== a));
+      const trio = [w, a, b].sort(() => Math.random() - 0.5).map((x) => x.name);
+      text = `Cette nuit, j'ai vu un loup rôder… Parmi ${trio[0]}, ${trio[1]} et ${trio[2]}, il y en a au moins un.`;
+    } else {
+      text = `Je l'ai vu de mes yeux : ${pick(others).name} n'est pas un loup.`;
+    }
+    this.net.toAll({ t: 'clue', text });
   }
 
   // Bousculer : repousse l'autre ; la nuit, sa lanterne s'éteint.
