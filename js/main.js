@@ -1,12 +1,12 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201164352';
-import { Host } from './host.js?v=20261201164352';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201164352';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201164352';
-import { Cards } from './cards.js?v=20261201164352';
-import { sfx, audio } from './audio.js?v=20261201164352';
-import { CARTE } from './carte.js?v=20261201164352';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201164352';
+import { Net } from './net.js?v=20261201183907';
+import { Host } from './host.js?v=20261201183907';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201183907';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201183907';
+import { Cards } from './cards.js?v=20261201183907';
+import { sfx, audio } from './audio.js?v=20261201183907';
+import { CARTE } from './carte.js?v=20261201183907';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201183907';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -22,7 +22,7 @@ const S = {
   hour: 6.6, reunionHour: 9, sel: null, lunge: null, bubbles: new Map(), myTasks: new Set(), quest: null,
 };
 window.__S = S; // debug
-window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; } };
+window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; }, get S() { return S; }, get net() { return net; } };
 let pullT = 0;
 
 // ====================== Écrans ======================
@@ -55,9 +55,26 @@ function myName() {
 net.onClient = (m) => onMsg(m);
 net.onHostLost = () => {
   if (host) return;
-  alert("L'hôte a quitté la partie.");
+  forgetRoom();
+  alert("Impossible de joindre l'hôte : il a quitté la partie ou n'a plus de réseau.");
   location.href = location.pathname + (net.local ? '?local=1' : '');
 };
+net.onReconnecting = (on) => { $('#reco').classList.toggle('show', on); };
+net.onReconnected = () => net.toHost({ t: 'hello', name: localStorage.getItem('lupus-name') || 'Anonyme' });
+
+// Salle en cours, mémorisée sur l'appareil : si l'appli est fermée ou rechargée, on propose d'y revenir.
+function rememberRoom(code) { try { localStorage.setItem('mala-room', JSON.stringify({ code, at: Date.now() })); } catch {} }
+function forgetRoom() { try { localStorage.removeItem('mala-room'); } catch {} }
+(() => {
+  let r = null;
+  try { r = JSON.parse(localStorage.getItem('mala-room') || 'null'); } catch {}
+  if (!r || Date.now() - r.at > 3 * 3600e3 || net.local) return;
+  const b = document.createElement('button');
+  b.id = 'btnResume'; b.className = 'btn';
+  b.textContent = `Revenir dans la salle ${r.code}`;
+  b.onclick = () => { $('#code').value = r.code; $('#btnJoin').click(); };
+  $('#btnCreate').before(b);
+})();
 
 $('#btnCreate').onclick = async () => {
   const name = myName(); if (!name) return;
@@ -130,12 +147,18 @@ $('#btnJoin').onclick = async () => {
   const code = $('#code').value.trim().toUpperCase();
   if (code.length !== 4) { $('#homeMsg').textContent = 'Le code fait 4 lettres.'; return; }
   $('#homeMsg').textContent = 'Connexion…';
+  $('#btnJoin').disabled = true;
   try {
     await net.join(code);
+    rememberRoom(code);
     net.toHost({ t: 'hello', name });
-    setTimeout(() => { if (S.phase === 'home') $('#homeMsg').textContent = "Pas de réponse : vérifie le code."; }, 4000);
+    setTimeout(() => { if (S.phase === 'home') $('#homeMsg').textContent = "Pas de réponse : vérifie le code."; }, 5000);
   } catch (e) {
-    $('#homeMsg').textContent = 'Salle introuvable. Vérifie le code.';
+    console.warn(e);
+    if (e && e.type === 'unavailable-id') $('#homeMsg').textContent = 'Tu es déjà dans cette salle sur un autre onglet ou appareil.';
+    else if (e && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) $('#homeMsg').textContent = 'Pas de connexion au serveur. Vérifie ton réseau.';
+    else { $('#homeMsg').textContent = 'Salle introuvable. Vérifie le code (et que l\'hôte a toujours l\'appli ouverte).'; forgetRoom(); $('#btnResume')?.remove(); }
+    $('#btnJoin').disabled = false;
   }
 };
 $('#btnRename').onclick = () => { const n = $('#lobbyName').value.trim(); if (n) { net.toHost({ t: 'rename', name: n }); try { localStorage.setItem('lupus-name', n); } catch {} } };
@@ -167,7 +190,7 @@ function renderLobby(m) {
   $('#skinPick').querySelectorAll('.skin:not([disabled])').forEach((b) => { b.onclick = () => { net.toHost({ t: 'skin', skin: +b.dataset.i }); sfx.click(); }; });
   if (mine && document.activeElement !== $('#lobbyName')) $('#lobbyName').value = mine.name;
   $('#lobbyPlayers').innerHTML = m.players.map((p) =>
-    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}</li>`).join('');
+    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}${p.off ? '<span class="host off">reconnexion…</span>' : ''}</li>`).join('');
   const n = m.players.length;
   $('#lobbyHint').textContent = n < 3 ? 'Il faut au moins 3 joueurs pour lancer.' : n < 6 ? 'Ça marche, mais c\'est plus drôle à partir de 6 joueurs.' : '';
   $('#btnStart').style.display = isHost ? '' : 'none';
@@ -333,6 +356,16 @@ function onState(m) {
     S.inHouse = me.inHouse;
     if (wasIn !== S.inHouse) { renderer.openDoor(HOUSES[me.house].id, performance.now() / 1000); audio.play('porte-ouvre', { vol: 0.8 }); setTimeout(() => audio.play('porte-ferme', { vol: 0.75 }), 650); }
   }
+  if (prev !== m.phase && !started && m.phase !== 'lobby' && m.phase !== 'pioche' && me && S.role) {
+    // On revient dans une partie déjà lancée (appli rechargée) : on remonte l'écran de jeu sans l'animation de pioche.
+    S.rejoining = true;
+    enterPhase('pioche', prev);
+    S.rejoining = false;
+    Cards.clear();
+    toast('Te revoilà au village !', 3000);
+    enterPhase(m.phase, 'rejoint');
+    return;
+  }
   if (prev !== m.phase) enterPhase(m.phase, prev);
   else if (m.phase.startsWith('reunion')) renderReunion();
 }
@@ -361,7 +394,8 @@ function enterPhase(ph, prev) {
       al.style.display = 'block';
       al.textContent = 'Ta meute : ' + S.allies.map((id) => S.byId.get(id)?.name).join(', ');
     } else al.style.display = 'none';
-    Cards.drawRole(S.role, ROLES[S.role].name, ROLES[S.role].power);
+    if (!S.rejoining) Cards.drawRole(S.role, ROLES[S.role].name, ROLES[S.role].power);
+    if (S.rejoining) return;
     const mates = S.players.filter((p) => p.house === me.house && p.id !== S.me).map((p) => p.name);
     toast(`Ta chaumière est ${describe(h.door.x, h.door.z)}${mates.length ? ` (avec ${mates.join(', ')})` : ''}. Une flèche t'y ramène à la tombée du jour.`, 7000);
   }

@@ -412,3 +412,11 @@ body.quest-on #toast { top: 118px; }
 }
 body.touch .keys { display: none; }
 body.touch .keys-h { display: none; }
+
+/* ---------- Reconnexion ---------- */
+#reco { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translate(-50%, -150%); z-index: 50; display: flex; align-items: center; gap: 10px; background: var(--paper2); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px; padding: 10px 16px; font-weight: 600; font-size: 15px; box-shadow: var(--shadow); transition: transform 0.25s; pointer-events: none; }
+#reco.show { transform: translate(-50%, 0); }
+#reco .spin { width: 16px; height: 16px; border-radius: 50%; border: 3px solid #e8d4b0; border-top-color: var(--ink); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#lobbyPlayers .off { color: #a0522d; opacity: 1; }
+#btnResume { width: 100%; margin-bottom: 10px; background: #fae8c4; }

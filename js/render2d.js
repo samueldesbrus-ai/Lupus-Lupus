@@ -1,8 +1,8 @@
 // Affichage 2D du grand village : sol en papier découpé, bâtiments et arbres triés par profondeur,
 // villageois en planches 8 directions, cycle de lumière (aube, plein jour, heure dorée, crépuscule, nuit),
 // ombres qui tournent avec le soleil, lune et son halo, lanternes, fenêtres, loup-garou.
-import { CARTE } from './carte.js?v=20261201164352';
-import { MAP, HOUSES } from './world2d.js?v=20261201164352';
+import { CARTE } from './carte.js?v=20261201183907';
+import { MAP, HOUSES } from './world2d.js?v=20261201183907';
 
 const BASE = document.documentElement.dataset.base || '';
 const CELL = 192, PIVOT_X = 96, PIVOT_Y = 171;   // planches réduites à 192 px

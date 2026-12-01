@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
-import { dealRoles, ROLES } from './roles.js?v=20261201164352';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201164352';
+import { dealRoles, ROLES } from './roles.js?v=20261201183907';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201183907';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -33,7 +33,7 @@ export class Host {
     this.votes = new Map();
     this.day = 0;
     net.onHost = (from, msg) => this.handle(from, msg);
-    net.onLeave = (id) => this.leave(id);
+    net.onLeave = (id) => this.drop(id);
     this.tick = setInterval(() => this.update(), 100);
   }
 
@@ -87,7 +87,7 @@ export class Host {
 
   // ---------- Salon ----------
   join(id, name) {
-    if (this.players.has(id)) return;
+    if (this.players.has(id)) return this.rejoin(id);
     if (this.phase !== 'lobby') { this.net.toOne(id, { t: 'refused', why: 'La partie a déjà commencé.' }); return; }
     if (this.players.size >= 12) { this.net.toOne(id, { t: 'refused', why: 'La salle est pleine (12 joueurs).' }); return; }
     const used = new Set([...this.players.values()].map((p) => p.color));
@@ -96,6 +96,33 @@ export class Host {
     this.order.push(id);
     this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
     this.sendLobby();
+  }
+
+  // Connexion perdue : on garde la place du joueur un moment (il a peut-être juste ouvert WhatsApp).
+  drop(id) {
+    const p = this.players.get(id);
+    if (!p || p.bot) return;
+    p.offline = true;
+    clearTimeout(p.dropTimer);
+    p.dropTimer = setTimeout(() => { if (p.offline) this.leave(id); }, this.phase === 'lobby' ? 60000 : 120000);
+    if (this.phase === 'lobby') this.sendLobby();
+  }
+
+  // Le même appareil revient : il retrouve sa place, son villageois, son rôle et l'état de la partie.
+  rejoin(id) {
+    const p = this.players.get(id);
+    clearTimeout(p.dropTimer);
+    p.offline = false;
+    this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
+    if (this.phase === 'lobby') { this.sendLobby(); return; }
+    if (p.role) {
+      const wolves = this.order.filter((q) => this.players.get(q)?.role === 'loup-garou');
+      this.net.toOne(id, { t: 'you', role: p.role, allies: p.role === 'loup-garou' ? wolves : [] });
+    }
+    this.net.toOne(id, this.stateMsg());
+    this.net.toOne(id, { t: 'tp', x: p.x, z: p.z });
+    if (this.phase === 'reunion-election' && this.evotes) this.net.toOne(id, { t: 'votes', votes: [...this.evotes.entries()] });
+    else if (this.phase.startsWith('reunion')) this.net.toOne(id, { t: 'votes', votes: [...this.votes.entries()] });
   }
 
   leave(id) {
@@ -122,10 +149,12 @@ export class Host {
     return 0;
   }
 
-  sendLobby() {
-    this.net.toAll({
+  sendLobby() { this.net.toAll(this.lobbyMsg()); }
+
+  lobbyMsg() {
+    return ({
       t: 'lobby', code: this.net.code, host: this.net.id, settings: this.settings, solo: this.solo,
-      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot, skin: p.skin }; }),
+      players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot, skin: p.skin, off: !!p.offline }; }),
     });
   }
 
@@ -315,8 +344,10 @@ export class Host {
     this.sendState();
   }
 
-  sendState() {
-    this.net.toAll({
+  sendState() { this.net.toAll(this.stateMsg()); }
+
+  stateMsg() {
+    return ({
       t: 'state', phase: this.phase, remaining: this.endsAt ? this.endsAt - Date.now() : 0, day: this.day,
       extra: this.extra, captain: this.captain || null,
       quest: this.quest ? { need: this.quest.need, done: this.quest.done, ok: this.quest.ok, broken: this.quest.broken } : null,
