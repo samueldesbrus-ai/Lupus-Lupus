@@ -391,3 +391,24 @@ body.ingame #btnChat { display: block; }
 
 body.quest-on #toast { top: 118px; }
 @media (max-width: 600px) { body.quest-on #toast { top: 108px; } }
+
+/* ---------- Mobile : accueil défilable, salon centré, affiche sans « trait noir » au chargement ---------- */
+#home, #lobby { overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.home-inner, .lobby-inner { max-width: 100%; padding-bottom: calc(24px + env(safe-area-inset-bottom)); padding-top: calc(20px + env(safe-area-inset-top)); }
+.poster { aspect-ratio: 1 / 1; width: auto; max-width: 100%; object-fit: cover; background: #3a2f73; }
+#home .panel { width: min(380px, 100%); }
+#lobby .panel { width: min(360px, 100%); }
+#lobby .panel.wide { width: min(620px, 100%); }
+@media (max-width: 700px) {
+  .home-inner, .lobby-inner { width: 100%; padding-left: 14px; padding-right: 14px; }
+  .home-inner { align-items: center; }
+  .lobby-inner { gap: 18px; }
+  .panel { padding: 20px 18px; }
+  #roleToggles { grid-template-columns: repeat(3, 1fr); }
+  #durations { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  #durations input { width: 100%; }
+  .row.pseudo { flex-wrap: wrap; }
+  .row.pseudo input { flex: 1 1 140px; }
+}
+body.touch .keys { display: none; }
+body.touch .keys-h { display: none; }
