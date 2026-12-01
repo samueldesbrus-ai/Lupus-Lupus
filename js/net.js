@@ -43,6 +43,7 @@ export class Net {
     this.onHostLost = () => {};      // reconnexion impossible (joueur)
     this.onReconnecting = () => {};  // (bool) : reconnexion en cours / rétablie (joueur)
     this.onReconnected = () => {};   // la connexion à l'hôte est revenue (joueur)
+    this.onStatus = () => {};        // (texte) : où en est la tentative de connexion
     this.conns = new Map();
     this.seen = new Map();           // id -> dernier message reçu (hôte)
   }
@@ -124,7 +125,7 @@ export class Net {
           // Notre ancien identifiant est encore réservé (reconnexion juste après une coupure) : on réessaie.
           if (!opened && e.type === 'unavailable-id' && tries++ < 6) { peer.destroy(); setTimeout(open, 2500); return; }
           if (!opened) { peer.destroy(); reject(e); return; }
-          if (e.type === 'peer-unavailable' && this._joining) { this._joining(false); return; }
+          if (e.type === 'peer-unavailable' && this._joining) { this._joining(false, 'peer-unavailable'); return; }
           console.warn('[net] erreur joueur', e.type);
         });
         peer.on('disconnected', () => { if (!this.leaving) setTimeout(() => { try { if (peer.disconnected && !peer.destroyed) peer.reconnect(); } catch {} }, 600); });
@@ -132,7 +133,17 @@ export class Net {
           if (opened) return;  // ré-inscription après une coupure : même identifiant
           opened = true;
           this.id = id;
-          this._connect(12000).then(() => resolve(id), (e) => reject(e));
+          // On insiste ~30 s : l'hôte est peut-être juste parti envoyer le code sur WhatsApp.
+          const until = Date.now() + 30000;
+          const attempt = (n) => this._connect(9000).then(() => resolve(id), (e) => {
+            if (Date.now() < until) {
+              this.onStatus(e.type === 'peer-unavailable'
+                ? "L'hôte ne répond pas encore… (il doit avoir le jeu ouvert à l'écran). Nouvel essai…"
+                : 'Connexion difficile, nouvel essai…');
+              setTimeout(() => attempt(n + 1), 2500);
+            } else reject(e);
+          });
+          attempt(1);
         });
       };
       open();
@@ -149,9 +160,10 @@ export class Net {
     return new Promise((resolve, reject) => {
       const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
       let done = false;
-      const finish = (ok, err) => { if (done) return; done = true; this._joining = null; clearTimeout(t); ok ? resolve() : reject(err || new Error('Salle introuvable')); };
-      this._joining = (ok) => finish(ok);
-      const t = setTimeout(() => { try { conn.close(); } catch {} finish(false); }, timeout);
+      const fail = (type) => { const e = new Error(type); e.type = type; return e; };
+      const finish = (ok, err) => { if (done) return; done = true; this._joining = null; clearTimeout(t); ok ? resolve() : reject(err || fail('timeout')); };
+      this._joining = (ok, type) => finish(ok, type ? fail(type) : null);
+      const t = setTimeout(() => { try { conn.close(); } catch {} finish(false, fail('timeout')); }, timeout);
       conn.on('open', () => {
         if (this.hostConn && this.hostConn !== conn) { this.hostConn._replaced = true; try { this.hostConn.close(); } catch {} }
         this.hostConn = conn;

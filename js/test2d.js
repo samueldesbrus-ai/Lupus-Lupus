@@ -1,6 +1,6 @@
 // Mala Luna — essai 2D : décor dessiné, personnages en planches 8 directions,
 // tri par profondeur (on passe derrière les maisons), nuit percée par les lanternes.
-import { dirFrom } from './world2d.js?v=20261201183907';
+import { dirFrom } from './world2d.js?v=20261201222850';
 
 const BASE = document.documentElement.dataset.base || '';
 const cv = document.getElementById('c');

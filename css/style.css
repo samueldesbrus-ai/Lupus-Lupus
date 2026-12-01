@@ -420,3 +420,5 @@ body.touch .keys-h { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #lobbyPlayers .off { color: #a0522d; opacity: 1; }
 #btnResume { width: 100%; margin-bottom: 10px; background: #fae8c4; }
+
+#hostHint { font-size: 14px; color: #7a2f5a; margin: 6px 0 2px; }

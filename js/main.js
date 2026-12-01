@@ -1,12 +1,12 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201183907';
-import { Host } from './host.js?v=20261201183907';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201183907';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201183907';
-import { Cards } from './cards.js?v=20261201183907';
-import { sfx, audio } from './audio.js?v=20261201183907';
-import { CARTE } from './carte.js?v=20261201183907';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201183907';
+import { Net } from './net.js?v=20261201222850';
+import { Host } from './host.js?v=20261201222850';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201222850';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201222850';
+import { Cards } from './cards.js?v=20261201222850';
+import { sfx, audio } from './audio.js?v=20261201222850';
+import { CARTE } from './carte.js?v=20261201222850';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201222850';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -59,6 +59,7 @@ net.onHostLost = () => {
   alert("Impossible de joindre l'hôte : il a quitté la partie ou n'a plus de réseau.");
   location.href = location.pathname + (net.local ? '?local=1' : '');
 };
+net.onStatus = (txt) => { if (S.phase === 'home') $('#homeMsg').textContent = txt; };
 net.onReconnecting = (on) => { $('#reco').classList.toggle('show', on); };
 net.onReconnected = () => net.toHost({ t: 'hello', name: localStorage.getItem('lupus-name') || 'Anonyme' });
 
@@ -157,7 +158,8 @@ $('#btnJoin').onclick = async () => {
     console.warn(e);
     if (e && e.type === 'unavailable-id') $('#homeMsg').textContent = 'Tu es déjà dans cette salle sur un autre onglet ou appareil.';
     else if (e && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) $('#homeMsg').textContent = 'Pas de connexion au serveur. Vérifie ton réseau.';
-    else { $('#homeMsg').textContent = 'Salle introuvable. Vérifie le code (et que l\'hôte a toujours l\'appli ouverte).'; forgetRoom(); $('#btnResume')?.remove(); }
+    else if (e && e.type === 'timeout') $('#homeMsg').textContent = "La salle existe mais la connexion n'aboutit pas (réseau trop restrictif). Essaie en wifi, ou demande à quelqu'un en wifi de créer la partie.";
+    else { $('#homeMsg').textContent = "Salle introuvable. Vérifie le code, et que l'hôte a bien le jeu ouvert à l'écran (pas en arrière-plan)."; forgetRoom(); $('#btnResume')?.remove(); }
     $('#btnJoin').disabled = false;
   }
 };
@@ -175,6 +177,7 @@ function renderLobby(m) {
   S.lobbyPlayers = m.players;
   show('lobby');
   const isHost = !!host;
+  $('#hostHint').style.display = isHost && !net.soloMode ? '' : 'none';
   $('#lobbyCode').textContent = m.code;
   renderTestBox(m);
   $('#lobbyCount').textContent = `(${m.players.length}/12)`;
@@ -984,3 +987,13 @@ soundBtn();
   window.addEventListener('pageshow', check);
   setTimeout(check, 1500);
 })();
+
+
+// ---------- Écran toujours allumé pendant une salle (surtout pour l'hôte) ----------
+let wakeLock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || S.phase === 'home' || wakeLock) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* non pris en charge */ }
+}
+document.addEventListener('visibilitychange', keepAwake);
+setInterval(keepAwake, 5000);
