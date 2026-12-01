@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: 'Luckiest Guy'; src: url('/assets/fonts/luckiest-guy.woff2'); }
+@font-face { font-family: Fredoka; src: url('/assets/fonts/fredoka-600.woff2'); font-weight: 600; }
+@font-face { font-family: Fredoka; src: url('/assets/fonts/fredoka-500.woff2'); font-weight: 500; }
+html, body { margin: 0; }
+.c { width: 1080px; height: 1220px; box-sizing: border-box; padding: 64px 60px; background: radial-gradient(ellipse at 50% 0%, #3a2f73 0%, #1d1a45 60%); font-family: Fredoka, sans-serif; color: #fae8c4; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 30px; }
+.top img { width: 150px; height: 150px; border-radius: 34px; box-shadow: 0 8px 0 #0f0d2b, 0 0 50px rgba(255,191,98,0.35); }
+.top h1 { margin: 0; font-family: 'Luckiest Guy'; font-weight: 400; font-size: 74px; line-height: 0.95; letter-spacing: 2px; color: #fae8c4; text-shadow: 0 5px 0 #7a2f5a; }
+.top p { margin: 10px 0 0; font-size: 32px; color: #ffbf62; }
+.cols { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin-top: 56px; }
+.card { background: #fdf3df; color: #1d1a45; border-radius: 34px; border: 5px solid #0f0d2b; box-shadow: 0 10px 0 #0f0d2b; padding: 40px 34px; display: flex; flex-direction: column; }
+.card h2 { margin: 0 0 6px; font-family: 'Luckiest Guy'; font-weight: 400; font-size: 54px; letter-spacing: 1px; color: #7a2f5a; }
+.card .nav { font-size: 28px; font-weight: 500; color: #6b5d8a; margin-bottom: 30px; }
+.step { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 38px; }
+.n { flex: none; width: 62px; height: 62px; border-radius: 50%; background: #ffbf62; border: 4px solid #0f0d2b; font-family: 'Luckiest Guy'; font-size: 36px; display: grid; place-items: center; padding-top: 4px; box-sizing: border-box; }
+.t { font-size: 34px; line-height: 1.2; padding-top: 6px; }
+.t b { color: #7a2f5a; font-weight: 600; }
+.ico { display: inline-flex; vertical-align: -10px; width: 52px; height: 52px; border-radius: 12px; background: #1d1a45; align-items: center; justify-content: center; margin: 0 4px; }
+.ico svg { width: 34px; height: 34px; }
+.dots { font-size: 40px; font-weight: 600; color: #fae8c4; line-height: 1; }
+.hint { font-size: 25px; font-weight: 500; color: #6b5d8a; margin-top: 6px; }
+.hint b { color: #6b5d8a; }
+.done { margin-top: auto; background: #1d1a45; color: #fae8c4; border-radius: 20px; padding: 18px 20px; font-size: 28px; text-align: center; }
+.foot { margin-top: 44px; text-align: center; font-size: 30px; color: #c9b6e8; }
+.foot b { color: #fae8c4; font-weight: 600; }
+</style></head><body><div class="c">
+  <div class="top">
+    <img src="/assets/icones/icone-512.png">
+    <div><h1>Mala Luna<br>en appli</h1><p>Installe le jeu sur ton écran d'accueil</p></div>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h2>iPhone</h2><div class="nav">avec Safari</div>
+      <div class="step"><div class="n">1</div><div class="t">Ouvre le lien dans <b>Safari</b></div></div>
+      <div class="step"><div class="n">2</div><div class="t">Touche <span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fae8c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9H6v11h12V9h-2"/><path d="M12 3v12"/><path d="M8.5 6.5 12 3l3.5 3.5"/></svg></span> <b>Partager</b><div class="hint">en bas ; sinon dans le menu <b>⋯</b></div></div></div>
+      <div class="step"><div class="n">3</div><div class="t"><b>Sur l'écran d'accueil</b>, puis <b>Ajouter</b></div></div>
+      <div class="done">C'est prêt ✨</div>
+    </div>
+    <div class="card">
+      <h2>Android</h2><div class="nav">avec Chrome</div>
+      <div class="step"><div class="n">1</div><div class="t">Ouvre le lien dans <b>Chrome</b></div></div>
+      <div class="step"><div class="n">2</div><div class="t">Touche <span class="ico"><span class="dots">⋮</span></span> <b>Menu</b><div class="hint">en haut à droite</div></div></div>
+      <div class="step"><div class="n">3</div><div class="t"><b>Installer l'application</b> ou <b>Ajouter à l'écran d'accueil</b></div></div>
+      <div class="done">C'est prêt ✨</div>
+    </div>
+  </div>
+  <div class="foot">Le jeu s'ouvre ensuite en plein écran, <b>comme une vraie appli</b>.</div>
+</div></body></html>
