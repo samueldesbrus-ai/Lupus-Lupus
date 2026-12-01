@@ -7,7 +7,7 @@
 // - un battement de cœur toutes les 2 s détecte les connexions mortes en silence ;
 // - le joueur se reconnecte tout seul pendant 2 minutes, l'hôte se réinscrit au serveur s'il l'a perdu.
 
-import { SERVEUR } from './config.js?v=20261201223312';
+import { SERVEUR } from './config.js?v=20261201232314';
 
 const PREFIX = 'lupuslupus-';
 const PEERJS_TURN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];

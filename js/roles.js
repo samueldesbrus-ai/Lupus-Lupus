@@ -2,7 +2,7 @@
 export const ROLES = {
   'loup-garou': {
     name: 'Loup-Garou', camp: 'loups', ready: true,
-    power: "La nuit, approche-toi d'un villageois seul et dévore-le (touche E). Le jour, fais semblant d'aider le village.",
+    power: "La nuit, approche-toi d'un villageois seul et dévore-le (touche E). La meute n'a droit qu'à une victime par nuit (deux à partir de 3 loups). Le jour, fais semblant d'aider le village.",
   },
   'villageois': {
     name: 'Simple villageois', camp: 'village', ready: true,
