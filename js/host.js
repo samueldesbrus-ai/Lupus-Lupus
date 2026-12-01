@@ -1,11 +1,12 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
-import { dealRoles, ROLES } from './roles.js?v=20261201222850';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201222850';
+import { dealRoles, ROLES } from './roles.js?v=20261201232258';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232258';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
 
 const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.house, BELL_RANGE = RANGE.bell;
+const BELL_DELAY = 30000;   // la cloche se débloque après 30 s de journée
 const KILL_COOLDOWN = 25000;
 const WOLF_TIME = 4200; // durée de la forme de loup après une attaque
 const SHOVE_RANGE = 90, SHOVE_CD = 6000;
@@ -281,6 +282,7 @@ export class Host {
 
   // ---------- Début de partie ----------
   start() {
+    this.bellDay = -1;
     this.captain = null;
     const ids = [...this.order];
     const deck = dealRoles(ids.length, this.settings.roles);
@@ -319,6 +321,10 @@ export class Host {
     this.endsAt = seconds ? Date.now() + seconds * 1000 : 0;
     this.extra = extra;
     this.phaseStart = Date.now();
+    if (phase === 'nuit') {   // chasse limitée : 1 victime par nuit pour toute la meute (2 si 3 loups ou plus)
+      this.huntLeft = this.huntQuota();
+      this.tellPack();
+    }
     if (phase !== 'nuit') for (const p of this.players.values()) p.wolfUntil = 0;
     if (this.quest && phase !== 'jour') {   // la journée s'achève : commande ratée ?
       if (!this.quest.ok) this.net.toAll({ t: 'toast', text: 'Le colporteur repart les mains vides… Il ne dira rien de ce qu\'il a vu.' });
@@ -350,6 +356,7 @@ export class Host {
     return ({
       t: 'state', phase: this.phase, remaining: this.endsAt ? this.endsAt - Date.now() : 0, day: this.day,
       extra: this.extra, captain: this.captain || null,
+      bell: { openIn: this.phase === 'jour' ? Math.max(0, this.phaseStart + BELL_DELAY - Date.now()) : -1, rung: this.bellDay === this.day, used: this.order.filter((id) => this.players.get(id)?.bellUsed) },
       quest: this.quest ? { need: this.quest.need, done: this.quest.done, ok: this.quest.ok, broken: this.quest.broken } : null,
       bodies: this.bodies,
       players: this.order.filter((id) => this.players.has(id)).map((id) => {
@@ -485,9 +492,19 @@ export class Host {
     this.net.toAll({ t: 'fx', k: 'bouscule', x: Math.round(v.x), z: Math.round(v.z) });
   }
 
+  huntQuota() {
+    const wolves = [...this.players.values()].filter((w) => w.alive && w.role === 'loup-garou').length;
+    return wolves >= 3 ? 2 : 1;
+  }
+
+  tellPack() {
+    for (const w of this.players.values()) if (w.role === 'loup-garou' && w.alive) this.net.toOne(w.id, { t: 'hunt', left: this.huntLeft, of: this.huntQuota() });
+  }
+
   kill(p, v) {
     if (this.phase !== 'nuit' || !v || !p.alive || !v.alive || p.inHouse || v.inHouse) return;
     if (p.role !== 'loup-garou' || v.role === 'loup-garou') return;
+    if (!(this.huntLeft > 0)) return this.net.toOne(p.id, { t: 'toast', text: 'La meute a assez chassé cette nuit. Retourne te fondre parmi les villageois…' });
     if (Date.now() - p.lastKill < KILL_COOLDOWN || dist(p, v) > KILL_RANGE) return;
     p.lastKill = Date.now();
     p.wolfUntil = Date.now() + WOLF_TIME;
@@ -495,6 +512,8 @@ export class Host {
     this.die(v, 'loup');
     this.bodies.push({ id: v.id, x: v.x, z: v.z, f: v.f, cause: 'loup' });
     this.pending.push(v.id);
+    this.huntLeft--;
+    this.tellPack();
     this.net.toOne(p.id, { t: 'killed', cooldown: KILL_COOLDOWN, x: v.x, z: v.z, wolf: WOLF_TIME });
     this.net.toOne(v.id, { t: 'devoured' });
     this.net.toAll({ t: 'cry', by: p.id, where: describe(v.x, v.z), x: Math.round(v.x), z: Math.round(v.z) });
@@ -510,9 +529,16 @@ export class Host {
     if (b) this.reunion('corps', { by: p.id, body: b.id });
   }
 
+  // Cloche : une fois par joueur et par partie, une seule fois par journée pour tout le village,
+  // et pas dans les 30 premières secondes du jour (laisser le temps de vivre et d'enquêter).
   bell(p) {
-    if (!p.alive || p.inHouse || p.bellUsed || this.phase !== 'jour' || dist(p, BELL) > BELL_RANGE) return;
+    if (!p.alive || p.inHouse || this.phase !== 'jour' || dist(p, BELL) > BELL_RANGE) return;
+    const no = (text) => this.net.toOne(p.id, { t: 'toast', text });
+    if (p.bellUsed) return no('Tu as déjà sonné la cloche dans cette partie.');
+    if (this.bellDay === this.day) return no("La cloche a déjà sonné aujourd'hui.");
+    if (Date.now() - this.phaseStart < BELL_DELAY) return no('Trop tôt : la cloche se débloque après 30 secondes de journée.');
     p.bellUsed = true;
+    this.bellDay = this.day;
     this.reunion('cloche', { by: p.id });
   }
 

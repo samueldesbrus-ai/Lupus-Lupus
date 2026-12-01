@@ -1,12 +1,13 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201222850';
-import { Host } from './host.js?v=20261201222850';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201222850';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201222850';
-import { Cards } from './cards.js?v=20261201222850';
-import { sfx, audio } from './audio.js?v=20261201222850';
-import { CARTE } from './carte.js?v=20261201222850';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201222850';
+import { Net } from './net.js?v=20261201232258';
+import { Host } from './host.js?v=20261201232258';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201232258';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201232258';
+import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201232258';
+import { Cards } from './cards.js?v=20261201232258';
+import { sfx, audio } from './audio.js?v=20261201232258';
+import { CARTE } from './carte.js?v=20261201232258';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232258';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -22,7 +23,7 @@ const S = {
   hour: 6.6, reunionHour: 9, sel: null, lunge: null, bubbles: new Map(), myTasks: new Set(), quest: null,
 };
 window.__S = S; // debug
-window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; }, get S() { return S; }, get net() { return net; } };
+window.__dbg = { get hour() { return S.hour; }, get pull() { return pullT; }, setHour(h) { S.forceHour = h; }, get S() { return S; }, get net() { return net; }, get host() { return host; } };
 let pullT = 0;
 
 // ====================== Écrans ======================
@@ -170,7 +171,10 @@ $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnJo
 // ====================== Salon ======================
 const DUR_LABELS = { jour: 'Jour (s)', nuit: 'Nuit (s)', debat: 'Débat (s)', vote: 'Vote (s)' };
 
+for (const b of document.querySelectorAll('.btnHelp')) b.onclick = () => openGuide();
+let guideShown = false;
 function renderLobby(m) {
+  if (!guideShown && !net.soloMode) { guideShown = true; setTimeout(guideFirstTime, 600); }
   S.phase = 'lobby';
   S.hostId = m.host;
   S.settings = m.settings;
@@ -278,6 +282,11 @@ function onMsg(m) {
       S.known.set(m.id, m.role);
       Cards.reveal(m.role, m.name, 'Vision de la voyante : toi seule vois cette carte.', 3200);
       return;
+    case 'hunt':
+      S.huntLeft = m.left;
+      if (m.left === 0) toast('La meute est repue : plus de chasse cette nuit.', 3500);
+      else if (m.of > 1 && m.left < m.of) toast(`Encore ${m.left} victime possible cette nuit pour la meute.`, 3500);
+      return;
     case 'killed':
       S.killReadyAt = performance.now() + m.cooldown; sfx.bite();
       S.lunge = { x0: S.pos.x, z0: S.pos.z, x1: m.x, z1: m.z, t: 0 };
@@ -346,7 +355,10 @@ function onState(m) {
   if (prev !== m.phase) S.sel = null;
   S.captain = m.captain;
   if (!m.quest) S.myTasks = new Set();
+  if (m.quest && !S.quest) setTimeout(() => coach('commande', 'ico-lettre', `<b>Le colporteur passe commande !</b> Va aux postes marqués d'une bulle (puits, bois, moulin, herbes) et réussis le mini-jeu. Commande remplie = <b>un indice sur les loups</b>.`, 11000), 2500);
   S.quest = m.quest;
+  S.bell = m.bell || null;
+  if (S.bell) S.bellOpenAt = performance.now() + Math.max(0, S.bell.openIn);
   S.endsAt = performance.now() + m.remaining;
   S.day = m.day;
   S.extra = m.extra || {};
@@ -400,6 +412,7 @@ function enterPhase(ph, prev) {
     if (!S.rejoining) Cards.drawRole(S.role, ROLES[S.role].name, ROLES[S.role].power);
     if (S.rejoining) return;
     const mates = S.players.filter((p) => p.house === me.house && p.id !== S.me).map((p) => p.name);
+    setTimeout(() => coach('role', 'ico-oeil', `Ta carte de rôle est <b>secrète</b> : ne la montre à personne. Touche-la en bas à gauche pour relire ton pouvoir.`, 9000), 6500);
     toast(`Ta chaumière est ${describe(h.door.x, h.door.z)}${mates.length ? ` (avec ${mates.join(', ')})` : ''}. Une flèche t'y ramène à la tombée du jour.`, 7000);
   }
   if (ph !== 'pioche' && ph !== 'reunion-debat' && ph !== 'reunion-vote') Cards.flush();
@@ -410,6 +423,7 @@ function enterPhase(ph, prev) {
     if (prev === 'pioche') tableau('prairie', 'Premier jour', 'Le soleil se lève sur le village. Parmi vous, des loups…');
     else if (S.quest) tableau('rue-jour', 'Le colporteur est au village', "Remplissez sa commande avant la nuit (eau, bois, grain, herbes) : il dira ce qu'il a vu…", 3400);
     else tableau('place-jour', 'Le jour se lève', `Jour ${S.day} : au travail, et ouvrez l'œil.`);
+    setTimeout(() => coach('jour', 'ico-parole', `<b>C'est le jour.</b> Promène-toi (${keyOr('ZQSD', 'joystick')}), discute (💬) et observe qui va où. La <b>cloche</b> 🔔 de la place convoque le conseil : une fois par jour, une fois par joueur.`, 10000), 2800);
   }
   if (ph === 'nuit') {
     pull();
@@ -417,6 +431,9 @@ function enterPhase(ph, prev) {
     S.seenTonight = false;
     S.lantern = true;
     tableau('chemin', 'La nuit tombe', S.role === 'loup-garou' ? 'La lune est pleine. À toi de chasser.' : "Rentre vite, ou garde ta lanterne allumée…", 2600);
+    if (me?.alive) setTimeout(() => S.role === 'loup-garou'
+      ? coach('nuit-loup', 'ico-patte', `<b>Tu es loup-garou.</b> Approche un villageois isolé et dévore-le (${keyOr('E', 'bouton « Dévorer »')}). Une seule victime par nuit pour la meute. Ne te fais pas voir !`, 10000)
+      : coach('nuit', 'ico-porte', `<b>La nuit tombe.</b> Suis la flèche jusqu'à ta porte et entre (${keyOr('E', 'bouton « Entrer chez moi »')}) : chez toi, tu es à l'abri des loups.`, 10000), 3000);
   }
   if (ph === 'reunion-revel') {
     sfx.bell();
@@ -431,6 +448,8 @@ function enterPhase(ph, prev) {
     }
     if (!x.deaths?.length && x.reason === 'matin') toast("Personne n'est mort cette nuit.");
   }
+  if (ph === 'reunion-debat') coach('debat', 'ico-parole', `<b>Débat :</b> écrivez dans le chat qui vous soupçonnez et pourquoi. Le vote arrive juste après.`, 8000);
+  if (ph === 'reunion-vote') coach('vote', 'ico-vote', `<b>Vote :</b> touche le portrait de ton suspect, puis confirme. Le plus désigné quitte le village et sa carte est révélée.`, 9000);
   if (ph === 'reunion-verdict') {
     const x = S.extra;
     if (x.out) { S.known.set(x.out, x.role); Cards.reveal(x.role, x.name, 'Éliminé(e) par le village.', 3600); }
@@ -629,8 +648,9 @@ $('#btnChat').onclick = () => ($('#chatBar').classList.contains('show') ? $('#ch
 $('#chatBar').onsubmit = (e) => {
   e.preventDefault();
   const v = $('#chatIn').value.trim();
-  if (v) net.toHost({ t: 'chat', text: v });
-  $('#chatIn').value = ''; $('#chatBar').classList.remove('show'); $('#chatIn').blur();
+  // On garde la boîte ouverte pour enchaîner les messages ; Entrée sur une boîte vide (ou Échap, ou 💬) la ferme.
+  if (v) { net.toHost({ t: 'chat', text: v }); $('#chatIn').value = ''; $('#chatIn').focus(); return; }
+  $('#chatBar').classList.remove('show'); $('#chatIn').blur();
 };
 $('#chatIn').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#chatBar').classList.remove('show'); $('#chatIn').blur(); } });
 
@@ -641,6 +661,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.key.toLowerCase());
   if (e.key.toLowerCase() === 'f') $('#fps').classList.toggle('show');
   if (!S.phase || S.phase === 'lobby' || S.phase === 'home') return;
+  if (confirmOpen() || document.getElementById('guide')?.classList.contains('show')) return;
   const k = e.key.toLowerCase();
   const a = currentActions().find((x) => x.key.toLowerCase() === k);
   if (a) { a.run(); e.preventDefault(); }
@@ -668,11 +689,24 @@ function currentActions() {
       if (d < bd) { bd = d; best = p; }
     }
     const left = Math.max(0, S.killReadyAt - performance.now());
-    if (best) acts.push({ key: 'E', icon: 'patte', label: left > 0 ? `Dévorer <span class="cd">${Math.ceil(left / 1000)} s</span>` : 'Dévorer', cls: 'wolf', disabled: left > 0, run: () => left <= 0 && net.toHost({ t: 'kill', target: best.id }) });
+    if (best && S.huntLeft === 0) acts.push({ key: 'E', icon: 'patte', label: 'Repu pour cette nuit', cls: 'wolf', disabled: true, run: () => {} });
+    else if (best) acts.push({ key: 'E', icon: 'patte', label: left > 0 ? `Dévorer <span class="cd">${Math.ceil(left / 1000)} s</span>` : 'Dévorer', cls: 'wolf', disabled: left > 0, run: () => left <= 0 && net.toHost({ t: 'kill', target: best.id }) });
   }
   const h = HOUSES[me.house];
   if (!acts.length && dist(S.pos, h.door) < RANGE.house) acts.push({ key: 'E', icon: 'porte', label: 'Entrer chez moi', run: () => net.toHost({ t: 'house' }) });
-  if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) acts.push({ key: 'E', icon: 'cloche', label: 'Sonner la cloche', run: () => net.toHost({ t: 'bell' }) });
+  if (!acts.length && !night && dist(S.pos, BELL) < RANGE.bell) {
+    // une cloche par journée pour tout le village, une par joueur et par partie, pas avant 30 s de journée
+    const b = S.bell || {};
+    const wait = Math.ceil(Math.max(0, (S.bellOpenAt || 0) - performance.now()) / 1000);
+    const why = b.used?.includes(S.me) ? 'Tu as déjà sonné la cloche' : b.rung ? "Cloche déjà sonnée aujourd'hui" : wait > 0 ? `Cloche dans <span class="cd">${wait} s</span>` : '';
+    acts.push({ key: 'E', icon: 'cloche', label: why || 'Sonner la cloche (conseil)', disabled: !!why, run: async () => {
+      if (why || S.bellAsking) return;
+      S.bellAsking = true;
+      const ok = await confirmBox('ico-cloche', 'Convoquer le conseil ?', "Sonner la cloche réunit <b>tout le village</b> à la halle pour débattre et voter.<br>Une seule cloche par journée, et <b>une seule fois pour toi</b> dans toute la partie.", 'Sonner la cloche', 'Annuler');
+      S.bellAsking = false;
+      if (ok) net.toHost({ t: 'bell' });
+    } });
+  }
   if (S.phase === 'jour' && S.quest && !S.quest.ok && me.alive) {
     const st = STATIONS.find((s) => dist(S.pos, s) < STATION_RANGE);
     if (st) {
