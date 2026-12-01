@@ -681,5 +681,16 @@
   "h": 372.0,
   "foot": 361.0,
   "night": true
+ },
+ "charrette": {
+  "w": 270,
+  "h": 195.0,
+  "foot": 191.0,
+  "night": true
+ },
+ "colporteur": {
+  "w": 69.0,
+  "h": 146,
+  "foot": 143
  }
 }

@@ -1,0 +1,28 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face { font-family: 'Luckiest Guy'; src: url('/assets/fonts/luckiest-guy.woff2'); }
+@font-face { font-family: Fredoka; src: url('/assets/fonts/fredoka-600.woff2'); font-weight: 600; }
+html, body { margin: 0; }
+.c { position: relative; width: 1200px; height: 630px; overflow: hidden; background: url('/assets/recit/clairiere.webp') center 30% / cover; font-family: Fredoka, sans-serif; }
+.c::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, rgba(23,27,56,0.82) 0%, rgba(39,43,99,0.55) 40%, rgba(82,54,109,0) 65%); }
+.moon { position: absolute; right: 120px; top: 34px; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle at 38% 40%, #fff6e4, #fae8c4 60%, #e9cf9c); box-shadow: 0 0 60px 30px rgba(250,232,196,0.35), 0 0 160px 80px rgba(161,135,181,0.35); }
+.title { position: absolute; left: 64px; top: 120px; font-family: 'Luckiest Guy'; font-size: 120px; line-height: 0.9; color: #fae8c4; letter-spacing: 3px; text-shadow: 0 7px 0 #52366d, 0 14px 30px rgba(0,0,0,0.5); transform: rotate(-2deg); }
+.sub { position: absolute; left: 70px; top: 350px; font-size: 34px; color: #ffbf62; text-shadow: 0 3px 0 rgba(23,27,56,0.8); }
+.tags { position: absolute; left: 70px; top: 410px; display: flex; gap: 12px; }
+.tags span { background: rgba(250,232,196,0.95); color: #171b38; font-size: 22px; padding: 6px 16px; border-radius: 14px; border: 3px solid #171b38; }
+.cast { position: absolute; right: 20px; bottom: 0; height: 430px; width: 600px; }
+.cast img, .cast div { position: absolute; bottom: 10px; }
+.glow { position: absolute; right: 220px; bottom: -80px; width: 520px; height: 260px; border-radius: 50%; background: radial-gradient(ellipse, rgba(255,191,98,0.55), rgba(211,111,55,0.15) 55%, transparent 72%); }
+.v { width: 192px; height: 192px; background-repeat: no-repeat; background-size: 768px 1536px; transform-origin: bottom center; }
+</style></head><body><div class="c">
+<div class="moon"></div>
+<div class="title">LUPUS<br>LUPUS</div>
+<div class="sub">Le loup-garou à jouer entre amis</div>
+<div class="tags"><span>En ligne</span><span>3 à 12 joueurs</span><span>Sur téléphone</span></div>
+<div class="glow"></div>
+<div class="cast">
+  <img src="/assets/loup/debout-face.webp" style="right:-10px; bottom:-28px; width:400px; filter: drop-shadow(0 0 22px rgba(134,218,176,0.55));">
+  <div class="v" style="right:330px; background-image:url('/assets/sprites/02-Alma/repos.webp'); transform: scale(1.45);"></div>
+  <div class="v" style="right:190px; background-image:url('/assets/sprites/01-Basile/repos.webp'); transform: scale(1.6);"></div>
+  <img src="/assets/monde/colporteur-face.webp" style="right:470px; bottom:18px; width:104px;">
+</div>
+</div></body></html>

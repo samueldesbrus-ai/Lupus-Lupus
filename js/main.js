@@ -280,6 +280,8 @@ function onMsg(m) {
       return;
     case 'clue': {
       tableau('place-jour', 'Le colporteur a parlé', `« ${m.text} »`, 6500);
+      S.bubbles.set('colporteur', { text: m.text, t: performance.now() + 6500, dur: 26 });
+      S.peddlerTalk = performance.now() + 32000;
       const d = document.createElement('div'); d.innerHTML = `<b>Le colporteur</b> ${esc(m.text)}`; $('#rChatLog').appendChild(d);
       sfx.bell();
       return;
@@ -872,6 +874,7 @@ function loop(now) {
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
   if (!NORENDER) renderer.draw({
     walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead, bubbles: S.bubbles,
+    npc: S.quest && (S.phase === 'jour' || S.phase === 'pioche') ? { talking: performance.now() < (S.peddlerTalk || 0) } : null,
     stations: S.phase === 'jour' && S.quest && !S.quest.ok ? STATIONS.map((s) => ({ ...s, state: S.myTasks.has(s.id) ? 'done' : (S.quest.broken[s.id] || 0) > Date.now() ? 'broken' : 'todo' })) : null,
     lightR: S.role === 'petite-fille' ? 400 : 290,
     homeIdx: me?.house, compass: me?.alive && !S.inHouse && (S.phase === 'pioche' || (S.phase === 'nuit') || (S.phase === 'jour' && S.hour > 17.8)),

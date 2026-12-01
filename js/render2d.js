@@ -15,6 +15,7 @@ const BEHIND = [false, false, false, true, true, true, false, false];
 const LIT_ALWAYS = new Set(['halle', 'moulin', 'herboristerie']);
 const MOON = { x: MAP.w * 0.56, z: -650 };       // la lune, fixe dans le ciel au nord du village
 const PLACE_Z = CARTE.place.z;
+export const NPC = { cart: { x: 1392, z: 1300 }, ped: { x: 1505, z: 1316 } };   // le colporteur et sa charrette, sur la place
 const GROUND = new Set(['pierres-levees', 'camp-chasse', 'etang', 'champ-ble', 'filet-peche']);   // posés au sol, jamais devant les personnages
 
 const load = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = BASE + src; });
@@ -130,6 +131,8 @@ export class Renderer2D {
       for (const k of Object.keys(this.wolfInfo)) jobs.push(loadBmp(`assets/loup/${k}.webp`).then((i) => { this.wolf[k] = i; }));
       // roue du moulin et portes animées
       jobs.push(loadBmp('assets/monde/moulin-roue.webp').then((i) => { this.wheel = i; }));
+      this.npcImg = {};
+      for (const k of ['charrette-jour', 'charrette-nuit', 'colporteur-face', 'colporteur-parle']) jobs.push(loadBmp(`assets/monde/${k}.webp`).then((i) => { this.npcImg[k] = i; }));
       this.doorImg = {};
       for (const [k, m] of Object.entries(meta)) if (m.door) {
         const o = (this.doorImg[k] = {});
@@ -394,11 +397,27 @@ export class Renderer2D {
     // ---------- personnages + éléments triés
     const items = vis.map((s) => ({ y: s.base, s }));
     for (const w of v.walkers) items.push({ y: w.z, w });
+    if (v.npc) { items.push({ y: NPC.cart.z - 10, cart: true }); items.push({ y: NPC.ped.z, ped: true }); }
     items.sort((a, b) => a.y - b.y);
     const night = n > 0.5;
     const eyes = [];
     const unlit = (s) => s.wins.length && n > 0.02 && !(LIT_ALWAYS.has(s.kind) || (s.house !== undefined && v.litHouses.has(s.house)));
     for (const it of items) {
+      if (it.cart || it.ped) {   // le colporteur et sa charrette (jours d'épreuve)
+        const M = this.meta[it.cart ? 'charrette' : 'colporteur'], P = it.cart ? NPC.cart : NPC.ped;
+        const bob = it.ped ? 1 + Math.sin(t * 2.1) * 0.012 : 1;
+        ctx.save(); ctx.translate(P.x, P.z);
+        ctx.fillStyle = 'rgba(42, 29, 63, 0.25)'; ctx.beginPath(); ctx.ellipse(0, -2, M.w * 0.42, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.scale(1, bob);
+        const im = it.cart ? this.npcImg['charrette-jour'] : this.npcImg[v.npc.talking ? 'colporteur-parle' : 'colporteur-face'];
+        if (im) {
+          ctx.drawImage(im, -M.w / 2, -M.foot, M.w, M.h);
+          const night = it.cart ? this.npcImg['charrette-nuit'] : this.tinted(im).night;
+          if (n > 0.01 && night) { ctx.globalAlpha = n * (it.cart ? 1 : 0.7); ctx.drawImage(night, -M.w / 2, -M.foot, M.w, M.h); ctx.globalAlpha = 1; }
+        }
+        ctx.restore();
+        continue;
+      }
       const s = it.s;
       if (s) {
         ctx.save();
@@ -728,6 +747,11 @@ export class Renderer2D {
     world();
     ctx.font = '600 15px Fredoka, sans-serif';
     ctx.textAlign = 'center';
+    if (v.npc) {
+      const tw = ctx.measureText('Le colporteur').width + 16, y = NPC.ped.z - 150;
+      ctx.fillStyle = '#d9a3b0'; ctx.beginPath(); ctx.roundRect(NPC.ped.x - tw / 2, y - 15, tw, 21, 10); ctx.fill();
+      ctx.fillStyle = '#171b38'; ctx.fillText('Le colporteur', NPC.ped.x, y);
+    }
     for (const w of v.walkers) {
       if (!w.label) continue;
       if (w.id !== v.myId && this.hidden(w)) continue;
@@ -742,11 +766,12 @@ export class Renderer2D {
     // ---------- bulles de discussion (6 s)
     if (v.bubbles) {
       ctx.font = '500 15px Fredoka, sans-serif';
-      for (const w of v.walkers) {
+      const talkers = v.npc ? [...v.walkers, { id: 'colporteur', x: NPC.ped.x, z: NPC.ped.z + 10 }] : v.walkers;
+      for (const w of talkers) {
         const b = v.bubbles.get(w.id);
         if (!b) continue;
-        const age = (performance.now() - b.t) / 1000;
-        if (age > 6) { v.bubbles.delete(w.id); continue; }
+        const age = (performance.now() - b.t) / 1000, life = b.dur || 6;
+        if (age > life) { v.bubbles.delete(w.id); continue; }
         if (w.id !== v.myId && this.hidden(w)) continue;
         const words = b.text.split(' '); const lines = []; let cur = '';
         for (const wd of words) { const tr = cur ? cur + ' ' + wd : wd; if (ctx.measureText(tr).width > 200 && cur) { lines.push(cur); cur = wd; } else cur = tr; }
@@ -754,7 +779,7 @@ export class Renderer2D {
         const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 20, bh = lines.length * 18 + 10;
         const wolf = this.wolfFx.get(w.id)?.on;
         const by = w.z - (wolf ? 200 : PIVOT_Y * K) - 30 - bh;
-        ctx.globalAlpha = Math.min(1, (6 - age) * 2);
+        ctx.globalAlpha = Math.min(1, (life - age) * 2);
         ctx.fillStyle = 'rgba(255, 246, 228, 0.96)'; ctx.strokeStyle = '#171b38'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.roundRect(w.x - bw / 2, by, bw, bh, 10); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(w.x - 7, by + bh - 1); ctx.lineTo(w.x, by + bh + 8); ctx.lineTo(w.x + 7, by + bh - 1); ctx.fill();
