@@ -6,6 +6,10 @@ compatibility_date = "2025-09-01"
 [build]
 command = "python3 ../tools/serveur-build.py"
 
+# Le jeu lui-même est servi par le même Worker (fichiers statiques, gratuit)
+[assets]
+directory = "./public"
+
 [[durable_objects.bindings]]
 name = "SALLES"
 class_name = "Salle"

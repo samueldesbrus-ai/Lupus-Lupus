@@ -428,3 +428,5 @@ body.touch .keys-h { display: none; }
 #btnVoix.mute { background: #e8b4a8; }
 @media (max-width: 600px) { #btnVoix span { display: none; } #btnVoix { font-size: 20px; padding: 6px 12px; } }
 #lobbyPlayers li.talk { box-shadow: 0 0 0 3px #9fd8a4; }
+
+#hostHint { font-size: 14px; color: #7a2f5a; margin: 6px 0 2px; }

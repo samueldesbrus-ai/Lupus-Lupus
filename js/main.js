@@ -1,13 +1,13 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201190204';
-import { Host } from './host.js?v=20261201190204';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201190204';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201190204';
-import { Voix, hearing } from './voix.js?v=20261201190204';
-import { Cards } from './cards.js?v=20261201190204';
-import { sfx, audio } from './audio.js?v=20261201190204';
-import { CARTE } from './carte.js?v=20261201190204';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201190204';
+import { Net } from './net.js?v=20261201223312';
+import { Host } from './host.js?v=20261201223312';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201223312';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201223312';
+import { Voix, hearing } from './voix.js?v=20261201223312';
+import { Cards } from './cards.js?v=20261201223312';
+import { sfx, audio } from './audio.js?v=20261201223312';
+import { CARTE } from './carte.js?v=20261201223312';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201223312';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -61,6 +61,7 @@ net.onHostLost = () => {
   alert("Impossible de joindre l'hôte : il a quitté la partie ou n'a plus de réseau.");
   location.href = location.pathname + (net.local ? '?local=1' : '');
 };
+net.onStatus = (txt) => { if (S.phase === 'home') $('#homeMsg').textContent = txt; };
 net.onReconnecting = (on) => { $('#reco').classList.toggle('show', on); };
 net.onReconnected = () => net.toHost({ t: 'hello', name: localStorage.getItem('lupus-name') || 'Anonyme' });
 
@@ -101,7 +102,7 @@ $('#btnCreate').onclick = async () => {
 // ---------- Mode test : seul avec des bots ----------
 // Le lien public (GitHub Pages) n'a pas le mode bots ; ta version de test (artifact, githack, local) l'a.
 // Sur le lien public, ajoute ?atelier à l'adresse pour le retrouver.
-const TEST_MODE = !/\.github\.io$/.test(location.hostname) || new URLSearchParams(location.search).has('atelier');
+const TEST_MODE = !/\.github\.io$|\.workers\.dev$/.test(location.hostname) || new URLSearchParams(location.search).has('atelier');
 const soloBtn = document.createElement('button');
 soloBtn.id = 'btnSolo';
 soloBtn.className = 'btn ghost';
@@ -165,7 +166,8 @@ $('#btnJoin').onclick = async () => {
     console.warn(e);
     if (e && e.type === 'unavailable-id') $('#homeMsg').textContent = 'Tu es déjà dans cette salle sur un autre onglet ou appareil.';
     else if (e && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) $('#homeMsg').textContent = 'Pas de connexion au serveur. Vérifie ton réseau.';
-    else { $('#homeMsg').textContent = 'Salle introuvable. Vérifie le code (et que l\'hôte a toujours l\'appli ouverte).'; forgetRoom(); $('#btnResume')?.remove(); }
+    else if (e && e.type === 'timeout') $('#homeMsg').textContent = "La salle existe mais la connexion n'aboutit pas (réseau trop restrictif). Essaie en wifi, ou demande à quelqu'un en wifi de créer la partie.";
+    else { $('#homeMsg').textContent = net.server ? 'Salle introuvable. Vérifie le code.' : "Salle introuvable. Vérifie le code, et que l'hôte a bien le jeu ouvert à l'écran (pas en arrière-plan)."; forgetRoom(); $('#btnResume')?.remove(); }
     $('#btnJoin').disabled = false;
   }
 };
@@ -183,6 +185,7 @@ function renderLobby(m) {
   S.lobbyPlayers = m.players;
   show('lobby');
   const isHost = amAdmin();
+  $('#hostHint').style.display = isHost && !net.soloMode && !net.server ? '' : 'none';
   $('#lobbyCode').textContent = m.code;
   renderTestBox(m);
   $('#lobbyCount').textContent = `(${m.players.length}/12)`;
@@ -999,6 +1002,7 @@ soundBtn();
 
 
 // ====================== Vocal de proximité ======================
+const VOCAL = new URLSearchParams(location.search).has('vocal');
 const voix = new Voix({ send: (to, d) => net.toHost({ t: 'rtc', to, d }), iceServers: () => net.iceServers() });
 const voiceLevels = new Map();
 window.__dbg.voix = voix;
@@ -1038,7 +1042,8 @@ function listener(id) {
   return { id, x: q?.x ?? 0, z: q?.z ?? 0, inH: !!q?.inH, house: pl?.house, alive: pl ? pl.alive : true };
 }
 setInterval(() => {
-  vbtn.style.display = S.me && S.phase !== 'home' ? 'block' : 'none';
+  // vocal mis de côté pour l'instant : visible seulement avec ?vocal dans l'adresse
+  vbtn.style.display = VOCAL && S.me && S.phase !== 'home' ? 'block' : 'none';
   if (!voix.on) return;
   // joueurs partis : on coupe
   const present = new Set((S.phase === 'lobby' ? S.lobbyPlayers : S.players)?.map((p) => p.id) || []);
@@ -1055,3 +1060,13 @@ setInterval(() => {
   for (const [id, lv] of voix.levels()) voiceLevels.set(id, lv);
   if (S.phase === 'lobby') for (const li of document.querySelectorAll('#lobbyPlayers li[data-id]')) li.classList.toggle('talk', (voiceLevels.get(li.dataset.id) || 0) > 0.03);
 }, 100);
+
+
+// ---------- Écran toujours allumé pendant une salle ----------
+let wakeLock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || S.phase === 'home' || wakeLock) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch { /* non pris en charge */ }
+}
+document.addEventListener('visibilitychange', keepAwake);
+setInterval(keepAwake, 5000);
