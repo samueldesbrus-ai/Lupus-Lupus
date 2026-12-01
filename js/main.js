@@ -74,11 +74,14 @@ $('#btnCreate').onclick = async () => {
 };
 
 // ---------- Mode test : seul avec des bots ----------
+// Le lien public (GitHub Pages) n'a pas le mode bots ; ta version de test (artifact, githack, local) l'a.
+// Sur le lien public, ajoute ?atelier à l'adresse pour le retrouver.
+const TEST_MODE = !/\.github\.io$/.test(location.hostname) || new URLSearchParams(location.search).has('atelier');
 const soloBtn = document.createElement('button');
 soloBtn.id = 'btnSolo';
 soloBtn.className = 'btn ghost';
 soloBtn.textContent = 'Tester seul avec des bots';
-$('#btnCreate').after(soloBtn);
+if (TEST_MODE) $('#btnCreate').after(soloBtn);
 soloBtn.onclick = async () => {
   const name = $('#name').value.trim() || 'Moi';
   localStorage.setItem('lupus-name', name);
