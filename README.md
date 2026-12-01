@@ -1,4 +1,6 @@
-# Lupus Lupus
+# Mala Luna
+
+*Mala luna* : « mauvaise lune » en latin. (Ancien nom de travail : Lupus Lupus.)
 
 Loup-garou en 3D dans le navigateur, façon jeu de société en papier découpé.
 Le jour, on se promène dans le village ; la nuit, chacun porte sa lanterne et les loups chassent.

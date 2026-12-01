@@ -1,4 +1,4 @@
-// Lupus Lupus — essai 2D : décor dessiné, personnages en planches 8 directions,
+// Mala Luna — essai 2D : décor dessiné, personnages en planches 8 directions,
 // tri par profondeur (on passe derrière les maisons), nuit percée par les lanternes.
 import { dirFrom } from './world2d.js';
 

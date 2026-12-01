@@ -1,4 +1,4 @@
-// Lupus Lupus — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
+// Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
 import { Net } from './net.js';
 import { Host } from './host.js';
 import { ROLES, SPECIALS, cardUrl } from './roles.js';
@@ -203,7 +203,7 @@ $('#btnCopy').onclick = () => {
   const url = `${location.origin}${location.pathname}?salle=${net.code}${net.local ? '&local=1' : ''}`;
   // sur téléphone : menu de partage (WhatsApp, SMS…) ; sinon copie dans le presse-papiers
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-    navigator.share({ title: 'Lupus Lupus', text: `Rejoins ma partie de Lupus Lupus (salle ${net.code}) :`, url }).catch(() => {});
+    navigator.share({ title: 'Mala Luna', text: `Rejoins ma partie de Mala Luna (salle ${net.code}) :`, url }).catch(() => {});
     return;
   }
   navigator.clipboard?.writeText(url).then(() => toast('Lien copié !'), () => prompt('Lien à envoyer :', url));
