@@ -1,6 +1,6 @@
 // Le grand village : collisions, lieux, positions de départ (pixels du monde).
 // Partagé par l'hôte (règles, bots) et par l'affichage. Les données viennent de carte.js (tools/carte.py).
-import { CARTE } from './carte.js';
+import { CARTE } from './carte.js?v=20261201164352';
 
 export const MAP = { w: CARTE.W, h: CARTE.H };
 const BY = Object.fromEntries(CARTE.buildings.map((b) => [b.id, b]));

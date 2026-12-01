@@ -1,12 +1,12 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js';
-import { Host } from './host.js';
-import { ROLES, SPECIALS, cardUrl } from './roles.js';
-import { Renderer2D, ambiance } from './render2d.js';
-import { Cards } from './cards.js';
-import { sfx, audio } from './audio.js';
-import { CARTE } from './carte.js';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js';
+import { Net } from './net.js?v=20261201164352';
+import { Host } from './host.js?v=20261201164352';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201164352';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201164352';
+import { Cards } from './cards.js?v=20261201164352';
+import { sfx, audio } from './audio.js?v=20261201164352';
+import { CARTE } from './carte.js?v=20261201164352';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201164352';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -929,3 +929,24 @@ const SOUND_LABEL = ['Son : tout', 'Son : sans musique', 'Son : coupé'];
 function soundBtn() { for (const b of document.querySelectorAll('.btnSound')) { b.dataset.mode = audio.mode; b.title = SOUND_LABEL[audio.mode]; const s = b.querySelector('span'); if (s) s.textContent = SOUND_LABEL[audio.mode]; } }
 for (const b of document.querySelectorAll('.btnSound')) b.onclick = (e) => { e.stopPropagation(); audio.cycleMode(); soundBtn(); };
 soundBtn();
+
+// ---------- Mise à jour automatique (app sur l'écran d'accueil) ----------
+// Quand on revient sur l'app et qu'on est sur l'accueil, on regarde si une nouvelle version est en ligne.
+(() => {
+  const mine = (document.querySelector('script[src*="js/main.js"]')?.getAttribute('src') || '').split('v=')[1];
+  if (!mine) return;
+  let busy = false;
+  async function check() {
+    if (busy || document.visibilityState !== 'visible' || !$('#home').classList.contains('active')) return;
+    busy = true;
+    try {
+      const r = await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/js\/main\.js\?v=(\w+)/);
+      if (m && m[1] !== mine) location.reload();
+    } catch { /* hors ligne : on garde la version actuelle */ }
+    busy = false;
+  }
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pageshow', check);
+  setTimeout(check, 1500);
+})();
