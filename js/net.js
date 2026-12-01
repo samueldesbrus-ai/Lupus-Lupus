@@ -7,7 +7,10 @@
 // - un battement de cœur toutes les 2 s détecte les connexions mortes en silence ;
 // - le joueur se reconnecte tout seul pendant 2 minutes, l'hôte se réinscrit au serveur s'il l'a perdu.
 
+import { SERVEUR } from './config.js?v=20261201190204';
+
 const PREFIX = 'lupuslupus-';
+const PEERJS_TURN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
 const HB = 2000;          // battement de cœur
 const DEAD_CLIENT = 9000; // plus rien de l'hôte depuis 9 s : on se reconnecte
 const DEAD_HOST = 12000;  // plus rien d'un joueur depuis 12 s : on le considère parti (avec délai de grâce côté Host)
@@ -36,7 +39,11 @@ export class Net {
     this.isHost = false;
     this.id = null;
     this.code = null;
-    this.local = new URLSearchParams(location.search).has('local');
+    const q = new URLSearchParams(location.search);
+    this.local = q.has('local');
+    // Serveur de parties (Cloudflare) : ?serveur=hote:port pour un test local, sinon config.js
+    const srv = q.get('serveur') || (this.local || q.has('peer') ? '' : SERVEUR);
+    this.server = srv ? (/^(localhost|127\.|\[::1\])/.test(srv) ? 'http://' : 'https://') + srv.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
     this.onHost = () => {};          // (fromId, msg) : messages reçus par l'hôte
     this.onClient = () => {};        // (msg) : messages reçus par un joueur
     this.onLeave = () => {};         // (id) : un joueur a perdu la connexion (hôte)
@@ -52,6 +59,54 @@ export class Net {
     let c = '';
     for (let i = 0; i < 4; i++) c += L[Math.floor(Math.random() * L.length)];
     return c;
+  }
+
+  // Serveurs ICE pour le vocal (relais TURN quand le pair à pair direct est impossible, ex. en 4G)
+  async iceServers() {
+    if (new URLSearchParams(location.search).has('peer')) return [];          // test local sans internet
+    if (this.server) {
+      try {
+        const r = await fetch(this.server + '/turn');
+        if (r.ok) { const j = await r.json(); if (j.iceServers) return j.iceServers; }
+      } catch {}
+    }
+    return PEERJS_TURN;
+  }
+
+  // ---------- Serveur de parties (WebSocket) ----------
+  // Le serveur fait tourner la partie : personne n'a besoin de garder son téléphone allumé pour les autres.
+  create(code) { this.code = code; return this._ws('create'); }
+
+  _ws(mode, timeout = 12000) {
+    return new Promise((resolve, reject) => {
+      const key = deviceKey();
+      this.id = 'j' + key;
+      const url = this.server.replace(/^http/, 'ws') + '/salle/' + this.code + '?mode=' + mode + '&id=' + this.id;
+      const ws = new WebSocket(url);
+      let done = false;
+      const t = setTimeout(() => { if (!done) { done = true; try { ws.close(); } catch {} reject(new Error('Salle introuvable')); } }, timeout);
+      ws.onopen = () => {};
+      ws.onmessage = (e) => {
+        let d; try { d = JSON.parse(e.data); } catch { return; }
+        this.lastFromHost = Date.now();
+        if (d.t === '_ok') { if (!done) { done = true; clearTimeout(t); this.sock = ws; resolve(this.id); } return; }
+        if (d.t === '_err') { if (!done) { done = true; clearTimeout(t); const er = new Error(d.why); er.type = d.why; reject(er); } return; }
+        if (d.t === '_hb') return;
+        this.onClient(d);
+      };
+      ws.onclose = () => {
+        if (!done) { done = true; clearTimeout(t); reject(new Error('Salle introuvable')); return; }
+        if (ws === this.sock && !this.leaving) this._lost();
+      };
+      if (!this._hbws) {
+        this._hbws = setInterval(() => {
+          if (this.sock && this.sock.readyState === 1) this.sock.send('{"t":"_hb"}');
+          if (!this.reconnecting && this.sock && Date.now() - (this.lastFromHost || 0) > DEAD_CLIENT) { try { this.sock.close(); } catch {} this._lost(); }
+        }, 3000);
+        addEventListener('pagehide', () => { this.leaving = true; });
+        addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && this.sock && this.sock.readyState !== 1) this._lost(); });
+      }
+    });
   }
 
   // ---------- Hôte ----------
@@ -113,6 +168,7 @@ export class Net {
   join(code) {
     this.code = code;
     if (this.local) return this._localOpen(rid());
+    if (this.server) return this._ws('join');
     return new Promise((resolve, reject) => {
       const myId = PREFIX + code + '-' + deviceKey();
       let tries = 0;
@@ -188,6 +244,13 @@ export class Net {
     const until = Date.now() + RETRY_FOR;
     while (Date.now() < until && !this.leaving) {
       try {
+        if (this.server) {
+          await this._ws('join', 6000);
+          this.reconnecting = false;
+          this.onReconnecting(false);
+          this.onReconnected();
+          return;
+        }
         if (this.peer.destroyed) break;
         if (this.peer.disconnected) { try { this.peer.reconnect(); } catch {} await new Promise((r) => setTimeout(r, 1500)); }
         if (!this.peer.disconnected) {
@@ -218,6 +281,7 @@ export class Net {
   toHost(msg) {
     if (this.isHost) { queueMicrotask(() => this.onHost(this.id, msg)); return; }
     if (this.local) return this._post('host', msg);
+    if (this.server) { if (this.sock && this.sock.readyState === 1) this.sock.send(JSON.stringify(msg)); return; }
     if (this.hostConn && this.hostConn.open) this.hostConn.send(msg);
   }
 

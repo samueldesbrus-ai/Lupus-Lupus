@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
-import { dealRoles, ROLES } from './roles.js?v=20261201183907';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201183907';
+import { dealRoles, ROLES } from './roles.js?v=20261201190204';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201190204';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -37,16 +37,27 @@ export class Host {
     this.tick = setInterval(() => this.update(), 100);
   }
 
+  // L'administrateur de la salle (lancer, réglages) : l'hôte sur téléphone, ou le créateur quand la partie tourne sur un serveur.
+  adminId() { return this.admin ?? this.net.id; }
+  isAdmin(id) { return id === this.adminId(); }
+
   // ---------- Messages des joueurs ----------
   handle(from, m) {
     const p = this.players.get(from);
     switch (m.t) {
+      case 'rtc': {   // vocal : on relaie la signalisation WebRTC (le son, lui, passe en direct entre joueurs)
+        if (!p || !m.d) return;
+        const out = { t: 'rtc', from, d: m.d };
+        if (m.to === '*') { for (const q of this.players.values()) if (q.id !== from && !q.bot) this.net.toOne(q.id, out); }
+        else if (this.players.has(m.to)) this.net.toOne(m.to, out);
+        return;
+      }
       case 'hello': return this.join(from, m.name);
-      case 'settings': if (from === this.net.id && this.phase === 'lobby') { this.settings = m.settings; this.sendLobby(); } return;
-      case 'start': if (from === this.net.id && this.phase === 'lobby') this.start(); return;
-      case 'restart': if (from === this.net.id && this.phase === 'fin') this.toLobby(); return;
-      case 'addbot': if (from === this.net.id && this.phase === 'lobby') this.addBot(); return;
-      case 'rmbot': if (from === this.net.id && this.phase === 'lobby') this.removeBot(); return;
+      case 'settings': if (this.isAdmin(from) && this.phase === 'lobby') { this.settings = m.settings; this.sendLobby(); } return;
+      case 'start': if (this.isAdmin(from) && this.phase === 'lobby') this.start(); return;
+      case 'restart': if (this.isAdmin(from) && this.phase === 'fin') this.toLobby(); return;
+      case 'addbot': if (this.isAdmin(from) && this.phase === 'lobby') this.addBot(); return;
+      case 'rmbot': if (this.isAdmin(from) && this.phase === 'lobby') this.removeBot(); return;
       case 'skin': {   // choix du villageois dans le salon
         const p = this.players.get(from), k = m.skin | 0;
         if (!p || this.phase !== 'lobby' || k < 0 || k > 11) return;
@@ -58,7 +69,7 @@ export class Host {
         if (p && this.phase === 'lobby' && m.name) { p.name = String(m.name).slice(0, 16); this.sendLobby(); }
         return;
       }
-      case 'skip': if (from === this.net.id && this.solo && this.endsAt) this.endsAt = Date.now(); return;
+      case 'skip': if (this.isAdmin(from) && this.solo && this.endsAt) this.endsAt = Date.now(); return;
     }
     if (!p) return;
     switch (m.t) {
@@ -94,7 +105,8 @@ export class Host {
     const color = COLORS.find((c) => !used.has(c)) || COLORS[0];
     this.players.set(id, { id, name: (name || 'Anonyme').slice(0, 16), color, x: 0, z: 0, f: 0, m: 0, lantern: true, skin: this.freeSkin() });
     this.order.push(id);
-    this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
+    if (this.net.server && !this.admin) this.admin = id;
+    this.net.toOne(id, { t: 'welcome', id, host: this.adminId() });
     this.sendLobby();
   }
 
@@ -113,7 +125,7 @@ export class Host {
     const p = this.players.get(id);
     clearTimeout(p.dropTimer);
     p.offline = false;
-    this.net.toOne(id, { t: 'welcome', id, host: this.net.id });
+    this.net.toOne(id, { t: 'welcome', id, host: this.adminId() });
     if (this.phase === 'lobby') { this.sendLobby(); return; }
     if (p.role) {
       const wolves = this.order.filter((q) => this.players.get(q)?.role === 'loup-garou');
@@ -128,6 +140,9 @@ export class Host {
   leave(id) {
     const p = this.players.get(id);
     if (!p) return;
+    if (this.net.server && this.admin === id) {   // le créateur est parti : la main passe au joueur suivant
+      this.admin = this.order.find((q) => q !== id && !this.players.get(q)?.bot && !this.players.get(q)?.offline) ?? null;
+    }
     if (this.phase === 'lobby' || this.phase === 'fin') {
       this.players.delete(id);
       this.order = this.order.filter((x) => x !== id);
@@ -153,7 +168,7 @@ export class Host {
 
   lobbyMsg() {
     return ({
-      t: 'lobby', code: this.net.code, host: this.net.id, settings: this.settings, solo: this.solo,
+      t: 'lobby', code: this.net.code, host: this.adminId(), settings: this.settings, solo: this.solo,
       players: this.order.map((id) => { const p = this.players.get(id); return { id, name: p.name, color: p.color, bot: !!p.bot, skin: p.skin, off: !!p.offline }; }),
     });
   }

@@ -1,16 +1,18 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201183907';
-import { Host } from './host.js?v=20261201183907';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201183907';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201183907';
-import { Cards } from './cards.js?v=20261201183907';
-import { sfx, audio } from './audio.js?v=20261201183907';
-import { CARTE } from './carte.js?v=20261201183907';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201183907';
+import { Net } from './net.js?v=20261201190204';
+import { Host } from './host.js?v=20261201190204';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201190204';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201190204';
+import { Voix, hearing } from './voix.js?v=20261201190204';
+import { Cards } from './cards.js?v=20261201190204';
+import { sfx, audio } from './audio.js?v=20261201190204';
+import { CARTE } from './carte.js?v=20261201190204';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201190204';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
 let host = null;
+const amAdmin = () => !!host || (!!S.me && S.hostId === S.me);   // hôte sur téléphone, ou créateur de la salle sur serveur
 
 const VILLAGERS = [['01-Basile', 'Basile'], ['02-Alma', 'Alma'], ['03-Idris', 'Idris'], ['04-Jeanne', 'Jeanne'], ['05-Milo', 'Milo'], ['06-Naya', 'Naya'],
   ['07-Eloi', 'Éloi'], ['08-Rosa', 'Rosa'], ['09-Sacha', 'Sacha'], ['10-Ines', 'Inès'], ['11-Abel', 'Abel'], ['12-Maelle', 'Maëlle']].map(([id, name]) => ({ id, name }));
@@ -81,6 +83,12 @@ $('#btnCreate').onclick = async () => {
   $('#homeMsg').textContent = 'Création de la salle…';
   for (let i = 0; i < 4; i++) {
     try {
+      if (net.server) {                       // la partie tourne sur le serveur de parties
+        await net.create(Net.makeCode());
+        rememberRoom(net.code);
+        net.toHost({ t: 'hello', name });
+        return;
+      }
       await net.host(Net.makeCode());
       host = new Host(net);
       net.toHost({ t: 'hello', name });
@@ -174,7 +182,7 @@ function renderLobby(m) {
   S.settings = m.settings;
   S.lobbyPlayers = m.players;
   show('lobby');
-  const isHost = !!host;
+  const isHost = amAdmin();
   $('#lobbyCode').textContent = m.code;
   renderTestBox(m);
   $('#lobbyCount').textContent = `(${m.players.length}/12)`;
@@ -190,7 +198,7 @@ function renderLobby(m) {
   $('#skinPick').querySelectorAll('.skin:not([disabled])').forEach((b) => { b.onclick = () => { net.toHost({ t: 'skin', skin: +b.dataset.i }); sfx.click(); }; });
   if (mine && document.activeElement !== $('#lobbyName')) $('#lobbyName').value = mine.name;
   $('#lobbyPlayers').innerHTML = m.players.map((p) =>
-    `<li><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}${p.off ? '<span class="host off">reconnexion…</span>' : ''}</li>`).join('');
+    `<li data-id="${p.id}"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}${p.id === S.me ? ' (toi)' : ''}${p.id === m.host ? '<span class="host">hôte</span>' : ''}${p.bot ? '<span class="host">bot</span>' : ''}${p.off ? '<span class="host off">reconnexion…</span>' : ''}</li>`).join('');
   const n = m.players.length;
   $('#lobbyHint').textContent = n < 3 ? 'Il faut au moins 3 joueurs pour lancer.' : n < 6 ? 'Ça marche, mais c\'est plus drôle à partir de 6 joueurs.' : '';
   $('#btnStart').style.display = isHost ? '' : 'none';
@@ -250,6 +258,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 function onMsg(m) {
   switch (m.t) {
     case 'welcome': S.me = m.id; S.hostId = m.host; return;
+    case 'rtc': voix.signal(m.from, m.d); return;
     case 'refused': alert(m.why); location.reload(); return;
     case 'lobby': $('#end').classList.remove('show'); Cards.clear(); return renderLobby(m);
     case 'you':
@@ -563,8 +572,8 @@ function showEnd() {
       Cards.revealAll($('#endCards'), x.roles);
     });
   }, 1200);
-  $('#btnAgain').style.display = host ? '' : 'none';
-  $('#endWait').style.display = host ? 'none' : '';
+  $('#btnAgain').style.display = amAdmin() ? '' : 'none';
+  $('#endWait').style.display = amAdmin() ? 'none' : '';
 }
 $('#btnAgain').onclick = () => net.toHost({ t: 'restart' });
 
@@ -865,7 +874,10 @@ function loop(now) {
   sendT -= dt;
   if (sendT <= 0 && S.me && S.phase !== 'lobby') {
     sendT = 0.1;
-    net.toHost({ t: 'mv', x: Math.round(S.pos.x), z: Math.round(S.pos.z), f: S.f, m: S.moving ? 1 : 0 });
+    const mv = { t: 'mv', x: Math.round(S.pos.x), z: Math.round(S.pos.z), f: S.f, m: S.moving ? 1 : 0 };
+    const sig = mv.x + ',' + mv.z + ',' + mv.f + ',' + mv.m, now = performance.now();
+    // on n'envoie que si on a bougé (ou une fois par seconde) : moins de trafic, utile pour le serveur gratuit
+    if (sig !== S.lastMv || now - (S.lastMvAt || 0) > 1000) { S.lastMv = sig; S.lastMvAt = now; net.toHost(mv); }
   }
 
   pullT = Math.max(0, pullT - dt);
@@ -910,7 +922,7 @@ function loop(now) {
   const litHouses = new Set(S.players.filter((p) => p.inHouse).map((p) => p.house));
   const focus = S.phase.startsWith('reunion') || S.phase === 'chasseur' ? { x: PLACE.x, z: PLACE.z + 30 } : S.pos;
   if (!NORENDER) renderer.draw({
-    walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead, bubbles: S.bubbles,
+    walkers, bodies, amb, pull: pk, focus, myId: S.me, litHouses, t, dt, meDead, bubbles: S.bubbles, speaking: voix.on ? voiceLevels : null,
     npc: S.quest && (S.phase === 'jour' || S.phase === 'pioche') ? { talking: performance.now() < (S.peddlerTalk || 0) } : null,
     stations: S.phase === 'jour' && S.quest && !S.quest.ok ? STATIONS.map((s) => ({ ...s, state: S.myTasks.has(s.id) ? 'done' : (S.quest.broken[s.id] || 0) > Date.now() ? 'broken' : 'todo' })) : null,
     lightR: S.role === 'petite-fille' ? 400 : 290,
@@ -984,3 +996,62 @@ soundBtn();
   window.addEventListener('pageshow', check);
   setTimeout(check, 1500);
 })();
+
+
+// ====================== Vocal de proximité ======================
+const voix = new Voix({ send: (to, d) => net.toHost({ t: 'rtc', to, d }), iceServers: () => net.iceServers() });
+const voiceLevels = new Map();
+window.__dbg.voix = voix;
+const vbtn = document.createElement('button');
+vbtn.id = 'btnVoix'; vbtn.className = 'btn small'; vbtn.type = 'button';
+document.body.appendChild(vbtn);
+function voiceUI() {
+  vbtn.classList.toggle('on', voix.on && !voix.muted);
+  vbtn.classList.toggle('mute', voix.on && voix.muted);
+  const n = voix.connectedCount();
+  vbtn.innerHTML = !voix.on ? '🎙️ <span>Activer le vocal</span>'
+    : voix.needTap ? '🔈 <span>Toucher pour entendre</span>'
+      : voix.muted ? '🔇 <span>Micro coupé</span>' : `🎙️ <span>Micro ouvert${n ? ` · ${n}` : ''}</span>`;
+  vbtn.title = voix.on ? 'Toucher pour couper / rouvrir ton micro' : 'Parler avec les joueurs proches de toi';
+}
+voix.onChange = voiceUI;
+voiceUI();
+vbtn.onclick = async () => {
+  if (!voix.on) {
+    vbtn.disabled = true;
+    const ok = await voix.enable(S.me);
+    vbtn.disabled = false;
+    if (!ok) toast("Micro refusé : autorise-le dans les réglages du navigateur pour parler.", 5000);
+    else toast('Vocal activé : tu entends les joueurs proches. Touche le bouton pour couper ton micro.', 4500);
+    return;
+  }
+  if (voix.needTap) { voix.unlock(); return; }
+  voix.setMuted(!voix.muted);
+};
+
+function meForVoice() {
+  const me = S.byId?.get(S.me);
+  return { id: S.me, x: S.pos?.x ?? 0, z: S.pos?.z ?? 0, inH: !!S.inHouse, house: me?.house, alive: me ? me.alive : true };
+}
+function listener(id) {
+  const q = S.poses?.get(id), pl = S.byId?.get(id);
+  return { id, x: q?.x ?? 0, z: q?.z ?? 0, inH: !!q?.inH, house: pl?.house, alive: pl ? pl.alive : true };
+}
+setInterval(() => {
+  vbtn.style.display = S.me && S.phase !== 'home' ? 'block' : 'none';
+  if (!voix.on) return;
+  // joueurs partis : on coupe
+  const present = new Set((S.phase === 'lobby' ? S.lobbyPlayers : S.players)?.map((p) => p.id) || []);
+  for (const id of [...voix.peers.keys()]) if (!present.has(id)) voix.forget(id);
+  // volume de ma voix pour chaque auditeur
+  const E = meForVoice();
+  const ctx = { phase: S.phase || 'lobby', alliesOfMe: new Set(S.allies || []), meWolf: S.role === 'loup-garou' };
+  const gains = new Map();
+  for (const id of voix.peers.keys()) gains.set(id, hearing(E, listener(id), ctx));
+  voix.apply(gains);
+  // qui parle (pour les ondes au-dessus des têtes et dans le salon)
+  voiceLevels.clear();
+  voiceLevels.set(S.me, voix.myLevel());
+  for (const [id, lv] of voix.levels()) voiceLevels.set(id, lv);
+  if (S.phase === 'lobby') for (const li of document.querySelectorAll('#lobbyPlayers li[data-id]')) li.classList.toggle('talk', (voiceLevels.get(li.dataset.id) || 0) > 0.03);
+}, 100);

@@ -1,0 +1,18 @@
+# Serveur de parties Mala Luna (Cloudflare Workers, offre gratuite)
+name = "mala-luna"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+[build]
+command = "python3 ../tools/serveur-build.py"
+
+[[durable_objects.bindings]]
+name = "SALLES"
+class_name = "Salle"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Salle"]
+
+# Secrets pour le relais TURN du vocal (facultatif, à définir avec `npx wrangler secret put`) :
+#   TURN_KEY_ID, TURN_KEY_API_TOKEN

@@ -1,8 +1,8 @@
 // Affichage 2D du grand village : sol en papier découpé, bâtiments et arbres triés par profondeur,
 // villageois en planches 8 directions, cycle de lumière (aube, plein jour, heure dorée, crépuscule, nuit),
 // ombres qui tournent avec le soleil, lune et son halo, lanternes, fenêtres, loup-garou.
-import { CARTE } from './carte.js?v=20261201183907';
-import { MAP, HOUSES } from './world2d.js?v=20261201183907';
+import { CARTE } from './carte.js?v=20261201190204';
+import { MAP, HOUSES } from './world2d.js?v=20261201190204';
 
 const BASE = document.documentElement.dataset.base || '';
 const CELL = 192, PIVOT_X = 96, PIVOT_Y = 171;   // planches réduites à 192 px
@@ -223,6 +223,23 @@ export class Renderer2D {
     ctx.globalAlpha = alpha;
     ctx.drawImage(img, a.frame * CELL, 0, CELL, CELL, w.x - PIVOT_X * K, w.z - PIVOT_Y * K, size, size);
     ctx.globalAlpha = 1;
+  }
+
+  // Ondes sonores à côté du nom : ce joueur parle (vocal de proximité)
+  drawVoice(ctx, x, y, k, t) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#fae8c4';
+    ctx.fillStyle = '#fae8c4';
+    ctx.shadowColor = 'rgba(23, 27, 56, 0.8)'; ctx.shadowBlur = 4;
+    ctx.beginPath(); ctx.arc(x + 3, y, 3, 0, Math.PI * 2); ctx.fill();
+    for (let i = 1; i <= 2; i++) {
+      const a = Math.max(0, Math.min(1, k * 1.6 - (i - 1) * 0.5)) * (0.75 + 0.25 * Math.sin(t * 12 + i));
+      if (a <= 0.05) continue;
+      ctx.globalAlpha = a; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(x + 3, y, 3 + i * 5, -0.8, 0.8); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   drawLantern(w, t) {
@@ -753,14 +770,18 @@ export class Renderer2D {
       ctx.fillStyle = '#171b38'; ctx.fillText('Le colporteur', NPC.ped.x, y);
     }
     for (const w of v.walkers) {
-      if (!w.label) continue;
+      const lv = v.speaking ? v.speaking.get(w.id) || 0 : 0;
+      if (!w.label && lv < 0.02) continue;
       if (w.id !== v.myId && this.hidden(w)) continue;
       const wolf = this.wolfFx.get(w.id)?.on;
       const y = w.z - (wolf ? 200 : PIVOT_Y * K) - 8 + (w.ghost ? -14 : 0);
-      const tw = ctx.measureText(w.label).width + 16;
-      ctx.fillStyle = w.id === v.myId ? '#ffbf62' : (w.labelColor || 'rgba(250, 232, 196, 0.94)');
-      ctx.beginPath(); ctx.roundRect(w.x - tw / 2, y - 15, tw, 21, 10); ctx.fill();
-      ctx.fillStyle = '#171b38'; ctx.fillText(w.label, w.x, y);
+      const tw = w.label ? ctx.measureText(w.label).width + 16 : 0;
+      if (w.label) {
+        ctx.fillStyle = w.id === v.myId ? '#ffbf62' : (w.labelColor || 'rgba(250, 232, 196, 0.94)');
+        ctx.beginPath(); ctx.roundRect(w.x - tw / 2, y - 15, tw, 21, 10); ctx.fill();
+        ctx.fillStyle = '#171b38'; ctx.fillText(w.label, w.x, y);
+      }
+      if (lv >= 0.02) this.drawVoice(ctx, w.label ? w.x + tw / 2 + 4 : w.x - 9, y - 5, Math.min(1, lv * 6), v.t);
     }
 
     // ---------- bulles de discussion (6 s)

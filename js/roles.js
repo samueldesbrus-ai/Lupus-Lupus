@@ -66,5 +66,5 @@ export function dealRoles(n, enabled) {
 }
 
 // Dossier des fichiers du jeu (vide en local ; adresse du dépôt quand la page est publiée ailleurs).
-const BASE = document.documentElement.dataset.base || '';
+const BASE = (typeof document !== 'undefined' && document.documentElement.dataset.base) || '';
 export const cardUrl = (key) => `${BASE}assets/cards/${key}.webp`;
