@@ -1,14 +1,14 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201232314';
-import { Host } from './host.js?v=20261201232314';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201232314';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201232314';
-import { Voix, hearing } from './voix.js?v=20261201232314';
-import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201232314';
-import { Cards } from './cards.js?v=20261201232314';
-import { sfx, audio } from './audio.js?v=20261201232314';
-import { CARTE } from './carte.js?v=20261201232314';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232314';
+import { Net } from './net.js?v=20261201232803';
+import { Host } from './host.js?v=20261201232803';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201232803';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201232803';
+import { Voix, hearing } from './voix.js?v=20261201232803';
+import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201232803';
+import { Cards } from './cards.js?v=20261201232803';
+import { sfx, audio } from './audio.js?v=20261201232803';
+import { CARTE } from './carte.js?v=20261201232803';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232803';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -167,7 +167,6 @@ $('#btnJoin').onclick = async () => {
     console.warn(e);
     if (e && e.type === 'unavailable-id') $('#homeMsg').textContent = 'Tu es déjà dans cette salle sur un autre onglet ou appareil.';
     else if (e && (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error')) $('#homeMsg').textContent = 'Pas de connexion au serveur. Vérifie ton réseau.';
-    else if (e && e.type === 'timeout') $('#homeMsg').textContent = "La salle existe mais la connexion n'aboutit pas (réseau trop restrictif). Essaie en wifi, ou demande à quelqu'un en wifi de créer la partie.";
     else { $('#homeMsg').textContent = net.server ? 'Salle introuvable. Vérifie le code.' : "Salle introuvable. Vérifie le code, et que l'hôte a bien le jeu ouvert à l'écran (pas en arrière-plan)."; forgetRoom(); $('#btnResume')?.remove(); }
     $('#btnJoin').disabled = false;
   }
@@ -281,7 +280,14 @@ function onMsg(m) {
           audio.play('porte-ouvre', { x: h.x, z: h.z, range: 650, vol: 0.7 });
           setTimeout(() => audio.play('porte-ferme', { x: h.x, z: h.z, range: 650, vol: 0.7 }), 600);
         }
-        S.poses.set(id, { x, z, f, m: mv, lan, inH, alive, w });
+        // vitesse estimée entre deux positions reçues : on prolonge le mouvement en attendant la suivante
+        const now = performance.now();
+        let vx = 0, vz = 0;
+        if (old && mv && !inH) {
+          const dtp = (now - old.t) / 1000;
+          if (dtp > 0.03 && dtp < 0.6) { vx = (x - old.x) / dtp; vz = (z - old.z) / dtp; const sp = Math.hypot(vx, vz); if (sp > 420) { vx *= 420 / sp; vz *= 420 / sp; } }
+        }
+        S.poses.set(id, { x, z, f, m: mv, lan, inH, alive, w, t: now, vx, vz });
       }
       return;
     case 'tp': S.pos.x = m.x; S.pos.z = m.z; return;
@@ -931,7 +937,13 @@ function loop(now) {
     let sm = smooth.get(p.id);
     if (!sm) { sm = { x: q.x, z: q.z }; smooth.set(p.id, sm); }
     if (isMe) { sm.x = S.pos.x; sm.z = S.pos.z; }
-    else { sm.x += (q.x - sm.x) * Math.min(1, dt * 12); sm.z += (q.z - sm.z) * Math.min(1, dt * 12); }
+    else {
+      // position prévue (dernière position reçue + vitesse, au plus 0,25 s d'avance), puis lissage
+      const age = q.t ? Math.min(0.25, (performance.now() - q.t) / 1000) : 0;
+      const tx = q.x + (q.vx || 0) * age, tz = q.z + (q.vz || 0) * age;
+      if (Math.hypot(tx - sm.x, tz - sm.z) > 320) { sm.x = tx; sm.z = tz; }   // téléportation (porte, réapparition)
+      else { const k = Math.min(1, dt * 14); sm.x += (tx - sm.x) * k; sm.z += (tz - sm.z) * k; }
+    }
     const inH = isMe ? S.inHouse : !!q.inH;
     const ghost = !p.alive;
     if (inH || (ghost && !meDead)) return;

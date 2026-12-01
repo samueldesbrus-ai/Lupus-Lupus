@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
-import { dealRoles, ROLES } from './roles.js?v=20261201232314';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232314';
+import { dealRoles, ROLES } from './roles.js?v=20261201232803';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232803';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -9,7 +9,7 @@ const KILL_RANGE = RANGE.kill, REPORT_RANGE = RANGE.report, HOUSE_RANGE = RANGE.
 const BELL_DELAY = 30000;   // la cloche se débloque après 30 s de journée
 const KILL_COOLDOWN = 25000;
 const WOLF_TIME = 4200; // durée de la forme de loup après une attaque
-const SHOVE_RANGE = 90, SHOVE_CD = 6000;
+const SHOVE_RANGE = 150, SHOVE_CD = 6000;   // portée large côté serveur : les positions y arrivent avec un léger retard
 const SEE_RANGE = 150, SPY_RANGE = 170, POTION_RANGE = 95;
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
