@@ -1,4 +1,5 @@
-// Aide aux joueurs : guide illustré « Comment jouer », bulles d'aide au bon moment, fenêtre de confirmation.
+// Aide aux joueurs : cinématique d'intro, guide illustré « Comment jouer », bulles d'aide au bon moment, fenêtre de confirmation.
+import { audio } from './audio.js?v=20261201235532';
 
 const BASE = document.documentElement.dataset.base || '';
 const touch = () => document.body.classList.contains('touch');
@@ -65,7 +66,9 @@ function showSlide(i) {
   const img = g.querySelector('.g-img img');
   img.src = `${BASE}assets/${sl.img}.webp`;
   g.querySelector('.g-title').textContent = sl.title;
-  g.querySelector('.g-text').innerHTML = sl.text;
+  g.querySelector('.g-text').innerHTML = sl.text + (gi === 0 ? '<br><button class="btn small ghost g-intro" type="button">🎬 Revoir l\'intro</button>' : '');
+  const bi = g.querySelector('.g-intro');
+  if (bi) bi.onclick = () => { g.classList.remove('show'); playIntro().then(() => openGuide()); };
   g.querySelector('.g-dots').innerHTML = s.map((_, k) => `<span class="${k === gi ? 'on' : ''}"></span>`).join('');
   g.querySelector('.g-next').textContent = gi === s.length - 1 ? "C'est parti !" : 'Suivant';
   const card = g.querySelector('.g-card');
@@ -79,8 +82,55 @@ export function openGuide() {
 }
 function closeGuide() { el().classList.remove('show'); mark('guide'); }
 
-// Première fois sur cet appareil : on ouvre le guide tout seul (dans le salon, pendant qu'on attend).
-export function guideFirstTime() { if (!seen('guide')) openGuide(); }
+// Première fois sur cet appareil : la cinématique, puis le guide (dans le salon, pendant qu'on attend).
+export function guideFirstTime() {
+  if (!seen('intro')) playIntro().then(() => { if (!seen('guide')) openGuide(); });
+  else if (!seen('guide')) openGuide();
+}
+
+// ---------- Cinématique d'intro ----------
+export function playIntro() {
+  mark('intro');
+  return new Promise((done) => {
+    let o = document.getElementById('intro');
+    if (!o) {
+      o = document.createElement('div');
+      o.id = 'intro';
+      o.innerHTML = `<video playsinline webkit-playsinline preload="auto" poster="${BASE}assets/intro-poster.webp"></video>
+        <button class="btn small i-sound" type="button">🔊 Activer le son</button>
+        <button class="btn small ghost i-skip" type="button">Passer ⏭</button>`;
+      document.body.appendChild(o);
+    }
+    const v = o.querySelector('video'), bs = o.querySelector('.i-sound');
+    v.src = `${BASE}assets/intro.mp4`;
+    v.currentTime = 0;
+    let closed = false;
+    const close = () => {
+      if (closed) return; closed = true;
+      v.pause();
+      o.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450 }).onfinish = () => { o.classList.remove('show'); v.removeAttribute('src'); v.load(); };
+      audio.hush(false);
+      removeEventListener('keydown', onKey, true);
+      done();
+    };
+    const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+    addEventListener('keydown', onKey, true);
+    o.querySelector('.i-skip').onclick = close;
+    v.onended = close;
+    v.onerror = close;
+    bs.style.display = 'none';
+    bs.onclick = () => { v.muted = false; v.play().catch(() => {}); bs.style.display = 'none'; };
+    o.classList.add('show');
+    audio.hush(true);
+    v.muted = audio.mode === 2;   // « son : aucun » dans le jeu
+    v.play().catch(() => {
+      // le navigateur refuse le son sans geste récent : on lance sans le son, avec un bouton pour l'activer
+      v.muted = true;
+      bs.style.display = '';
+      v.play().catch(close);
+    });
+  });
+}
 
 // ---------- Bulles d'aide (une fois par appareil et par situation) ----------
 let coachT = null;

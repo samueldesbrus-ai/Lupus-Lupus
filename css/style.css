@@ -465,3 +465,11 @@ body.touch .keys-h { display: none; }
 
 /* le bouton 💬 ne doit pas cacher la fin des messages du conseil */
 @media (max-width: 760px) { #rChat { width: calc(100% - 84px); margin-left: 12px; } }
+
+/* ---------- Cinématique d'intro ---------- */
+#intro { position: fixed; inset: 0; z-index: 80; display: none; background: #0f0d2b; }
+#intro.show { display: block; animation: fadein 0.5s ease; }
+#intro video { width: 100%; height: 100%; object-fit: contain; display: block; background: #0f0d2b; }
+#intro .i-skip { position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(253, 243, 223, 0.92); }
+#intro .i-sound { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); }
+#guide .g-intro { margin-top: 8px; }

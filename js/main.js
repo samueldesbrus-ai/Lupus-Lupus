@@ -1,13 +1,13 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201232750';
-import { Host } from './host.js?v=20261201232750';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201232750';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201232750';
-import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201232750';
-import { Cards } from './cards.js?v=20261201232750';
-import { sfx, audio } from './audio.js?v=20261201232750';
-import { CARTE } from './carte.js?v=20261201232750';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201232750';
+import { Net } from './net.js?v=20261201235532';
+import { Host } from './host.js?v=20261201235532';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201235532';
+import { Renderer2D, ambiance } from './render2d.js?v=20261201235532';
+import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201235532';
+import { Cards } from './cards.js?v=20261201235532';
+import { sfx, audio } from './audio.js?v=20261201235532';
+import { CARTE } from './carte.js?v=20261201235532';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201235532';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();

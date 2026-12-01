@@ -1,6 +1,6 @@
 // Cartes animées façon jeu de société : pioche, retournement, cartes de phase.
-import { cardUrl } from './roles.js?v=20261201232750';
-import { sfx } from './audio.js?v=20261201232750';
+import { cardUrl } from './roles.js?v=20261201235532';
+import { sfx } from './audio.js?v=20261201235532';
 
 const stage = () => document.getElementById('cardstage');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));

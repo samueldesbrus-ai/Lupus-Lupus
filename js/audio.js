@@ -134,6 +134,8 @@ export const audio = {
     return this._p;
   },
   play,
+  // coupe tous les sons du jeu (pendant la cinématique d'intro)
+  hush(on) { if (!ctx) return; master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.25); },
   listen(x, z) { listener.x = x; listener.z = z; },
   // scène : { mood: 'menu'|'jour'|'nuit'|'conseil'|'village'|'loups', n, forest, river, inside }
   scene(s) {
