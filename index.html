@@ -29,7 +29,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Mala Luna">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="css/style.css?v=20261201235621">
+  <link rel="stylesheet" href="css/style.css?v=20261202132505">
   <script src="vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -149,13 +149,17 @@
       <div class="mini-btns"><button id="miniHit" class="btn">Frapper ! <kbd>E</kbd></button><button id="miniSab" class="btn wolf">Saboter en douce</button><button id="miniQuit" class="btn small ghost">Laisser</button></div>
     </div>
   </div></div>
-  <form id="chatBar" autocomplete="off"><input id="chatIn" maxlength="90" placeholder="Parler… (Entrée envoie, vide = fermer)"><button class="btn small" type="submit">Dire</button></form>
-  <button id="btnChat" class="btn small" type="button" title="Parler">💬</button>
+  <div id="chatBox">
+    <div class="cb-head"><span class="cb-title">💬 Discussion</span><span id="chatWho">Seuls tes voisins t'entendent</span><button id="chatClose" type="button" aria-label="Fermer la discussion">✕</button></div>
+    <div id="chatLog"><p class="cb-empty">Personne n'a encore parlé près de toi.</p></div>
+    <form id="chatBar" autocomplete="off"><input id="chatIn" maxlength="90" enterkeyhint="send" placeholder="Écris ton message…"><button class="btn small" type="submit">Dire</button></form>
+  </div>
+  <button id="btnChat" class="btn small" type="button" title="Discussion">💬<span id="chatDot"></span></button>
   <div id="tableau"><div class="tb-card"><img alt=""><div class="tb-text"><div class="tb-title"></div><div class="tb-sub"></div></div></div></div>
   <div id="cardstage"></div>
   <div id="cardzoom" class="modal"><img alt=""><p></p></div>
 
   <div id="reco"><span class="spin"></span>Connexion perdue, reconnexion en cours…</div>
-  <script type="module" src="js/main.js?v=20261201235621"></script>
+  <script type="module" src="js/main.js?v=20261202132505"></script>
 </body>
 </html>

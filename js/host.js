@@ -1,6 +1,6 @@
 // Moteur de partie, exécuté uniquement chez l'hôte (le joueur qui crée la salle).
-import { dealRoles, ROLES } from './roles.js?v=20261201235621';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261201235621';
+import { dealRoles, ROLES } from './roles.js?v=20261202132505';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, step, dirFrom, meetingSpot, randomSpot, describe, STATIONS, STATION_RANGE } from './world2d.js?v=20261202132505';
 
 const COLORS = ['#f4a7a3', '#a8d5ba', '#f6d186', '#a7c7e7', '#d4a5d8', '#f7b886',
   '#9fd8d3', '#e8b4c8', '#c5d88a', '#b9b3e6', '#f2c4a0', '#8fc1b5'];
@@ -493,17 +493,21 @@ export class Host {
 
   // Bousculer : repousse l'autre ; la nuit, sa lanterne s'éteint.
   shove(p, v) {
-    if (!v || v === p || !p.alive || !v.alive || p.inHouse || v.inHouse || !(this.phase === 'jour' || this.phase === 'nuit')) return;
+    if (!v || v === p || !p.alive || !v.alive || p.inHouse || v.inHouse || !(this.phase === 'jour' || this.phase === 'nuit')) {
+      if (v && !p.bot) this.net.toOne(p.id, { t: 'shoveRes', ok: false, why: v.inHouse ? `${v.name} est rentré(e)` : `Impossible de bousculer ${v.name}` });
+      return;
+    }
     const now = Date.now();
     if (now - (p.lastShove || 0) < SHOVE_CD) return;
     const d = dist(p, v);
-    if (d > SHOVE_RANGE) return;
+    if (d > SHOVE_RANGE) { if (!p.bot) this.net.toOne(p.id, { t: 'shoveRes', ok: false, why: `${v.name} s'est écarté(e) à temps` }); return; }
     p.lastShove = now;
     const dx = (v.x - p.x) / (d || 1), dz = (v.z - p.z) / (d || 1);
     const out = this.phase === 'nuit' && v.lantern;
     if (out) v.lantern = false;
-    if (v.bot) { v.push = { dx, dz, t: 300 }; v.wait = 700; }
+    if (v.bot) { v.push = { dx, dz, t: 400 }; v.wait = 900; }
     this.net.toOne(v.id, { t: 'shoved', dx, dz, by: p.name, out });
+    if (!p.bot) this.net.toOne(p.id, { t: 'shoveRes', ok: true, name: v.name, out, x: Math.round(v.x), z: Math.round(v.z) });
     this.net.toAll({ t: 'fx', k: 'bouscule', x: Math.round(v.x), z: Math.round(v.z) });
   }
 

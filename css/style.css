@@ -344,8 +344,23 @@ body.touch #actions .btn { font-size: 17px; padding: 12px 16px; }
 
 
 /* discussion */
-#chatBar { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 45; display: none; gap: 6px; width: min(92vw, 520px); }
-#chatBar.show { display: flex; }
+#chatBox { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 45; display: none; flex-direction: column; gap: 6px; width: min(92vw, 520px); background: rgba(253, 243, 223, 0.94); border: 3px solid var(--ink); border-radius: 16px; padding: 8px; box-shadow: var(--shadow); }
+#chatBox.show { display: flex; animation: fadein 0.2s ease; }
+#chatBox .cb-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+#chatBox .cb-title { font-weight: 700; font-size: 15px; }
+#chatWho { opacity: 0.7; flex: 1; }
+#chatClose { border: 2px solid var(--ink); background: #fff; border-radius: 10px; width: 30px; height: 30px; font-size: 15px; font-weight: 700; cursor: pointer; color: var(--ink); }
+#chatLog { max-height: min(28vh, 220px); overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; line-height: 1.3; padding: 2px 4px; overscroll-behavior: contain; }
+#chatLog div { padding: 3px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.7); align-self: flex-start; max-width: 92%; overflow-wrap: anywhere; }
+#chatLog div.me { align-self: flex-end; background: #ffe2b3; }
+#chatLog div.dead { opacity: 0.6; font-style: italic; }
+#chatLog div.sys { background: #e4f6e9; }
+#chatLog .cb-empty { margin: 4px; opacity: 0.6; font-size: 13px; }
+#chatLog:has(div) .cb-empty { display: none; }
+body.reunion-on #chatLog { display: none; }
+#chatBar { display: flex; gap: 6px; }
+#chatDot { position: absolute; top: -4px; right: -4px; width: 14px; height: 14px; border-radius: 50%; background: #e24c5a; border: 2px solid var(--ink); display: none; }
+#btnChat.unread #chatDot { display: block; }
 #chatBar input { flex: 1; border: 3px solid var(--ink); border-radius: 12px; padding: 8px 12px; font: 500 16px Fredoka, sans-serif; background: var(--paper2); }
 #btnChat { position: fixed; right: 12px; bottom: 14px; z-index: 44; display: none; font-size: 20px; padding: 6px 12px; }
 body.ingame #btnChat { display: block; }
@@ -479,5 +494,42 @@ body.touch .keys-h { display: none; }
 #intro.show { display: block; animation: fadein 0.5s ease; }
 #intro video { width: 100%; height: 100%; object-fit: contain; display: block; background: #0f0d2b; }
 #intro .i-skip { position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); background: rgba(253, 243, 223, 0.92); }
-#intro .i-sound { position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); }
+#intro .i-sound { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 20px; padding: 14px 22px; animation: soundPulse 1.6s ease-in-out infinite; }
+@keyframes soundPulse { 0%, 100% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.07); } }
+#intro { cursor: pointer; }
 #guide .g-intro { margin-top: 8px; }
+
+/* Carte « Nouveau ! » (un mécanisme expliqué la première fois) */
+#teach { position: fixed; inset: 0; z-index: 74; display: none; align-items: center; justify-content: center; background: rgba(23, 27, 56, 0.55); padding: 14px; }
+#teach.show { display: flex; animation: fadein 0.25s ease; }
+#teach .tc-card { position: relative; width: min(440px, 100%); max-height: calc(100% - 10px); overflow: auto; background: var(--paper2, #fdf3df); color: var(--ink, #171b38); border: 4px solid var(--ink, #171b38); border-radius: 22px; box-shadow: 0 8px 0 rgba(15, 13, 43, 0.9); padding: 16px 18px 18px; text-align: center; animation: teachIn 0.45s cubic-bezier(.2,1.3,.4,1); }
+@keyframes teachIn { from { transform: translateY(30px) rotate(-1.5deg) scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
+#teach .tc-tag { display: table; margin: -2px auto 2px; transform: rotate(-3deg); background: #ffbf62; border: 3px solid var(--ink, #171b38); border-radius: 10px; padding: 2px 12px; font-family: 'Luckiest Guy', cursive; font-size: 16px; letter-spacing: 0.5px; }
+#teach .tc-icon { width: 64px; height: 64px; animation: coachBob 1.1s ease-in-out infinite; }
+#teach .tc-title { font-family: 'Luckiest Guy', cursive; font-size: 23px; color: #7a2f5a; margin: 2px 0 4px; line-height: 1.1; }
+#teach .tc-intro { font-size: 15px; line-height: 1.35; margin-bottom: 8px; }
+#teach .tc-steps { list-style: none; margin: 0; padding: 0; text-align: left; display: grid; gap: 8px; }
+#teach .tc-steps li { display: grid; grid-template-columns: 28px auto 1fr; align-items: center; gap: 8px; background: #fff8ea; border: 2px solid rgba(23, 27, 56, 0.18); border-radius: 14px; padding: 7px 10px; font-size: 14.5px; line-height: 1.32; opacity: 0; animation: stepIn 0.35s ease forwards; }
+@keyframes stepIn { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+#teach .tc-n { width: 26px; height: 26px; border-radius: 50%; background: var(--ink, #171b38); color: #fdf3df; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+#teach .tc-imgs { display: flex; gap: 2px; }
+#teach .tc-imgs img { width: 34px; height: 34px; object-fit: contain; }
+#teach .tc-t kbd { display: inline-block; min-width: 1.4em; padding: 0 5px; border: 2px solid var(--ink, #171b38); border-bottom-width: 3px; border-radius: 6px; background: #fff; font: 600 13px/1.5 inherit; text-align: center; }
+#teach .tc-ok { margin-top: 14px; min-width: 160px; }
+#quest { cursor: pointer; }
+#quest .q-help { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink, #171b38); background: #fff; font-weight: 700; display: grid; place-items: center; font-size: 15px; }
+/* Téléphone : la discussion se place en haut (le clavier occupe le bas), les boutons d'action au-dessus du 💬 */
+body.touch #chatBox { top: calc(62px + env(safe-area-inset-top)); bottom: auto; left: 8px; right: 8px; width: auto; transform: none; }
+body.touch.quest-on #chatBox { top: calc(116px + env(safe-area-inset-top)); }
+body.touch #chatLog { max-height: 20vh; }
+body.touch #actions { bottom: calc(68px + env(safe-area-inset-bottom)); }
+#teach .tc-imgs { flex-wrap: wrap; max-width: 64px; justify-content: center; }
+@media (max-width: 480px) {
+  #teach .tc-card { padding: 12px 12px 14px; }
+  #teach .tc-icon { width: 46px; height: 46px; }
+  #teach .tc-title { font-size: 20px; }
+  #teach .tc-intro, #teach .tc-steps li { font-size: 13.5px; }
+  #teach .tc-imgs img { width: 28px; height: 28px; }
+  #teach .tc-steps li { grid-template-columns: 24px auto 1fr; padding: 6px 8px; gap: 6px; }
+  #teach .tc-ok { margin-top: 10px; }
+}

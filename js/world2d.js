@@ -1,6 +1,6 @@
 // Le grand village : collisions, lieux, positions de départ (pixels du monde).
 // Partagé par l'hôte (règles, bots) et par l'affichage. Les données viennent de carte.js (tools/carte.py).
-import { CARTE } from './carte.js?v=20261201235621';
+import { CARTE } from './carte.js?v=20261202132505';
 
 export const MAP = { w: CARTE.W, h: CARTE.H };
 const BY = Object.fromEntries(CARTE.buildings.map((b) => [b.id, b]));
@@ -47,7 +47,21 @@ function insideEdge(x, z) {
   return c;
 }
 const inClearing = (x, z) => CARTE.clearings.some((c) => ((x - c.x) / c.rx) ** 2 + ((z - c.z) / c.rz) ** 2 < 1);
-export const walkableGround = (x, z) => insideEdge(x, z) || inClearing(x, z);
+// sentiers de forêt (vers les lieux cachés) : segments praticables
+const TRAILS = (CARTE.trails || []).flatMap((t) => t.pts.slice(1).map((b, i) => {
+  const a = t.pts[i];
+  return { a, b, hw: t.hw + 12, x0: Math.min(a[0], b[0]) - t.hw - 12, x1: Math.max(a[0], b[0]) + t.hw + 12, z0: Math.min(a[1], b[1]) - t.hw - 12, z1: Math.max(a[1], b[1]) + t.hw + 12 };
+}));
+function onTrail(x, z) {
+  for (const s of TRAILS) {
+    if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue;
+    const vx = s.b[0] - s.a[0], vz = s.b[1] - s.a[1], L = vx * vx + vz * vz || 1;
+    const t = Math.max(0, Math.min(1, ((x - s.a[0]) * vx + (z - s.a[1]) * vz) / L));
+    if (Math.hypot(x - s.a[0] - t * vx, z - s.a[1] - t * vz) < s.hw) return true;
+  }
+  return false;
+}
+export const walkableGround = (x, z) => insideEdge(x, z) || inClearing(x, z) || onTrail(x, z);
 
 // ---------- obstacles (grille pour aller vite) ----------
 const CELL = 200;
@@ -68,13 +82,14 @@ for (const p of CARTE.props) {
   if (p.solid === 'tronc') add({ t: 'e', cx: p.x, cz: p.z - 4, rx: 20 * p.s, rz: 10 * p.s, x0: p.x - 30, z0: p.z - 20, x1: p.x + 30, z1: p.z + 10 });
   else if (p.solid === 'petit') { const rx = 26 * p.s + 10; add({ t: 'e', cx: p.x, cz: p.z - 8, rx, rz: 14, x0: p.x - rx, z0: p.z - 24, x1: p.x + rx, z1: p.z + 8 }); }
   else if (p.solid === 'boite') add({ t: 'e', cx: p.x, cz: p.z - 12, rx: p.hw, rz: 20, x0: p.x - p.hw, z0: p.z - 34, x1: p.x + p.hw, z1: p.z + 10 });
+  else if (p.solid === 'ovale') add({ t: 'e', cx: p.x, cz: p.z - (p.oz || 0), rx: p.rx, rz: p.rz, x0: p.x - p.rx, z0: p.z - (p.oz || 0) - p.rz, x1: p.x + p.rx, z1: p.z - (p.oz || 0) + p.rz });
   else if (p.solid === 'barriere') { const hw = 165 * p.s; add({ t: 'r', x0: p.x - hw, z0: p.z - 18, x1: p.x + hw, z1: p.z - 2 }); }
 }
 
 export function blocked(x, z) {
   if (x < 20 || z < 20 || x > MAP.w - 20 || z > MAP.h - 20) return true;
   if (!walkableGround(x, z)) return true;
-  if (Math.abs(x - riverX(z)) < CARTE.river.hw + 8 && !onBridge(x, z)) return true;
+  if (Math.abs(x - riverX(z)) < CARTE.river.hw - 6 && !onBridge(x, z)) return true;   // l'eau bloque, la berge reste praticable
   const cell = grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
   if (cell) for (const o of cell) {
     if (o.t === 'r') { if (x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1) return true; }
@@ -86,9 +101,17 @@ export function blocked(x, z) {
 // Déplacement avec glissement le long des obstacles.
 export function step(x, z, dx, dz) {
   const nx = x + dx, nz = z + dz;
+  // déjà coincé dans un obstacle (réapparition, décalage réseau) : on laisse sortir
+  if (blocked(x, z)) return [nx, nz];
   if (!blocked(nx, nz)) return [nx, nz];
   if (!blocked(nx, z)) return [nx, z];
   if (!blocked(x, nz)) return [x, nz];
+  // coin ou obstacle arrondi : on contourne en douceur (± 45°, puis ± 70°)
+  for (const a of [0.785, -0.785, 1.22, -1.22]) {
+    const c = Math.cos(a) * 0.8, s = Math.sin(a) * 0.8;
+    const rx = dx * c - dz * s, rz = dx * s + dz * c;
+    if (!blocked(x + rx, z + rz)) return [x + rx, z + rz];
+  }
   return [x, z];
 }
 
