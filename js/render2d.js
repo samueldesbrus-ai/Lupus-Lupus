@@ -1,8 +1,8 @@
 // Affichage 2D du grand village : sol en papier découpé, bâtiments et arbres triés par profondeur,
 // villageois en planches 8 directions, cycle de lumière (aube, plein jour, heure dorée, crépuscule, nuit),
 // ombres qui tournent avec le soleil, lune et son halo, lanternes, fenêtres, loup-garou.
-import { CARTE } from './carte.js?v=20261201235532';
-import { MAP, HOUSES } from './world2d.js?v=20261201235532';
+import { CARTE } from './carte.js?v=20261202132450';
+import { MAP, HOUSES } from './world2d.js?v=20261202132450';
 
 const BASE = document.documentElement.dataset.base || '';
 const CELL = 192, PIVOT_X = 96, PIVOT_Y = 171;   // planches réduites à 192 px
@@ -311,6 +311,8 @@ export class Renderer2D {
     return a < 0.3 ? e(a / 0.3) : a < 0.9 ? 1 : e(1 - (a - 0.9) / 0.4);
   }
 
+  shock(x, z) { (this.shocks = this.shocks || []).push({ x, z, t: 0 }); }
+
   burst(x, z, n, cols) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, v = 80 + Math.random() * 240;
@@ -396,6 +398,8 @@ export class Renderer2D {
 
     // ---------- personnages + éléments triés
     const items = vis.map((s) => ({ y: s.base, s }));
+    // arbres et maisons devant son propre personnage : on les rend transparents pour ne pas le perdre de vue
+    const meW = v.walkers.find((w) => w.id === v.myId && !w.ghost);
     for (const w of v.walkers) items.push({ y: w.z, w });
     if (v.npc) { items.push({ y: NPC.cart.z - 10, cart: true }); items.push({ y: NPC.ped.z, ped: true }); }
     items.sort((a, b) => a.y - b.y);
@@ -423,9 +427,15 @@ export class Renderer2D {
         ctx.save();
         ctx.translate(s.x, s.z);
         if (s.flip) ctx.scale(-1, 1);
+        let hide = 1;
+        if (meW && s.tall && s.base > meW.z && Math.abs(meW.x - s.x) < s.w * 0.36 && meW.z - 40 > s.z - s.foot * 0.95 && meW.z - 40 < s.z) hide = s.kind === 'halle' || s.house !== undefined ? 0.55 : 0.4;
+        s.fa = (s.fa ?? 1) + (hide - (s.fa ?? 1)) * Math.min(1, dt * 8);
+        const fa = s.fa > 0.98 ? 1 : s.fa;
+        ctx.globalAlpha = fa;
         if (n < 0.99 && s.im.day) ctx.drawImage(s.im.day, -s.w / 2, -s.foot, s.w, s.h);
+        ctx.globalAlpha = 1;
         if (n > 0.01 && s.im.night) {
-          ctx.globalAlpha = n; ctx.drawImage(s.im.night, -s.w / 2, -s.foot, s.w, s.h);
+          ctx.globalAlpha = n * fa; ctx.drawImage(s.im.night, -s.w / 2, -s.foot, s.w, s.h);
           if (unlit(s)) {   // volets clos : vitres éteintes
             ctx.fillStyle = '#211c4f';
             for (const [wx, wy, ww, wh] of s.wins) { ctx.beginPath(); ctx.roundRect(-s.w / 2 + (wx - 1) * s.s, -s.foot + (wy - 1) * s.s, (ww + 2) * s.s, (wh + 2) * s.s, 2); ctx.fill(); }
@@ -498,6 +508,27 @@ export class Renderer2D {
     }
     this.parts = this.parts.filter((p) => p.t < p.life);
     ctx.globalAlpha = 1;
+    // onde de choc (bousculade) : un anneau qui s'élargit au sol et un « POUF ! »
+    if (this.shocks?.length) {
+      for (const k of this.shocks) {
+        k.t += dt;
+        const e = clamp01(k.t / 0.45), a = 1 - e;
+        ctx.strokeStyle = `rgba(255, 246, 228, ${0.9 * a})`; ctx.lineWidth = 7 * a + 2;
+        ctx.beginPath(); ctx.ellipse(k.x, k.z - 4, 20 + 70 * e, 8 + 26 * e, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = `rgba(23, 27, 56, ${0.5 * a})`; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(k.x, k.z - 4, 14 + 60 * e, 6 + 22 * e, 0, 0, Math.PI * 2); ctx.stroke();
+        if (k.t < 0.8) {
+          const sc = 1 + Math.sin(Math.min(1, k.t / 0.18) * Math.PI / 2) * 0.25 - Math.max(0, k.t - 0.5);
+          ctx.save(); ctx.translate(k.x, k.z - 150 - k.t * 30); ctx.rotate(-0.12); ctx.scale(sc, sc);
+          ctx.globalAlpha = clamp01((0.8 - k.t) / 0.25);
+          ctx.font = '700 30px "Luckiest Guy", Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+          ctx.lineWidth = 6; ctx.strokeStyle = '#171b38'; ctx.strokeText('POUF !', 0, 0);
+          ctx.fillStyle = '#ffbf62'; ctx.fillText('POUF !', 0, 0);
+          ctx.restore(); ctx.globalAlpha = 1;
+        }
+      }
+      this.shocks = this.shocks.filter((k) => k.t < 0.8);
+    }
 
     // ---------- teinte de l'heure (multipliée)
     const g = A.grade;
@@ -803,6 +834,33 @@ export class Renderer2D {
         ctx.beginPath(); ctx.moveTo(st.x - 8, y + 24); ctx.lineTo(st.x, y + 38); ctx.lineTo(st.x + 8, y + 24); ctx.fill();
         if (im.complete && im.naturalWidth) { ctx.globalAlpha = st.state === 'broken' ? 0.5 : 1; ctx.drawImage(im, st.x - 21, y - 21, 42, 42); ctx.globalAlpha = 1; }
         if (st.state === 'done') { ctx.strokeStyle = '#2e7d4a'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(st.x + 8, y + 10); ctx.lineTo(st.x + 15, y + 18); ctx.lineTo(st.x + 28, y + 2); ctx.stroke(); }
+      }
+    }
+
+    // ---------- flèche vers le poste du colporteur le plus proche (hors de l'écran)
+    if (v.guideTo && !v.compass) {
+      const g = v.guideTo;
+      this.objImg = this.objImg || {};
+      let im = this.objImg[g.obj];
+      if (!im) { im = this.objImg[g.obj] = new Image(); im.src = BASE + `assets/ui/obj-${g.obj}.webp`; }
+      const [sx, sy] = toScreen(g.x, g.z - 60);
+      const m = 46 * this.dpr;
+      if (im && (sx < m || sy < m || sx > W - m || sy > H - m)) {
+        const cx = W / 2, cy = H / 2, ang = Math.atan2(sy - cy, sx - cx);
+        const k = Math.min((W / 2 - m) / Math.abs(Math.cos(ang) || 1e-3), (H / 2 - m) / Math.abs(Math.sin(ang) || 1e-3));
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.save(); ctx.translate(cx + Math.cos(ang) * k, cy + Math.sin(ang) * k);
+        ctx.globalAlpha = 0.9 + Math.sin(t * 4) * 0.1;
+        ctx.rotate(ang);
+        ctx.fillStyle = '#5fc48f';
+        ctx.beginPath(); ctx.moveTo(32 * this.dpr, 0); ctx.lineTo(16 * this.dpr, -10 * this.dpr); ctx.lineTo(16 * this.dpr, 10 * this.dpr); ctx.fill();
+        ctx.rotate(-ang);
+        const r = 22 * this.dpr;
+        ctx.fillStyle = '#e4f6e9'; ctx.strokeStyle = '#2e7d4a'; ctx.lineWidth = 3 * this.dpr;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (im.complete && im.naturalWidth) ctx.drawImage(im, -r * 0.75, -r * 0.75, r * 1.5, r * 1.5);
+        ctx.restore();
+        ctx.globalAlpha = 1;
       }
     }
 

@@ -1,13 +1,13 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261201235532';
-import { Host } from './host.js?v=20261201235532';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261201235532';
-import { Renderer2D, ambiance } from './render2d.js?v=20261201235532';
-import { openGuide, guideFirstTime, coach, keyOr, confirmBox, confirmOpen } from './guide.js?v=20261201235532';
-import { Cards } from './cards.js?v=20261201235532';
-import { sfx, audio } from './audio.js?v=20261201235532';
-import { CARTE } from './carte.js?v=20261201235532';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261201235532';
+import { Net } from './net.js?v=20261202132450';
+import { Host } from './host.js?v=20261202132450';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261202132450';
+import { Renderer2D, ambiance } from './render2d.js?v=20261202132450';
+import { openGuide, guideFirstTime, introFirstOpen, coach, keyOr, confirmBox, confirmOpen, teach, teachOpen } from './guide.js?v=20261202132450';
+import { Cards } from './cards.js?v=20261202132450';
+import { sfx, audio } from './audio.js?v=20261202132450';
+import { CARTE } from './carte.js?v=20261202132450';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261202132450';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -77,6 +77,9 @@ function forgetRoom() { try { localStorage.removeItem('mala-room'); } catch {} }
   b.onclick = () => { $('#code').value = r.code; $('#btnJoin').click(); };
   $('#btnCreate').before(b);
 })();
+
+// Première ouverture sur cet appareil : la cinématique, tout de suite (pas besoin de passer par « ? »).
+if (!NORENDER) setTimeout(introFirstOpen, 400);
 
 $('#btnCreate').onclick = async () => {
   const name = myName(); if (!name) return;
@@ -301,12 +304,22 @@ function onMsg(m) {
     case 'shoved':
       S.push = { dx: m.dx, dz: m.dz, t: 0 };
       if (m.out) S.lantern = false;
-      renderer.shake = 0.35;
-      toast(m.out ? `${m.by} t'a bousculé(e) : ta lanterne s'est éteinte !` : `${m.by} t'a bousculé(e) !`, 2600);
+      renderer.shake = 0.5;
+      try { navigator.vibrate?.(120); } catch {}
+      toast(m.out ? `💥 ${m.by} t'a bousculé(e) : ta lanterne s'est éteinte !` : `💥 ${m.by} t'a bousculé(e) !`, 2800);
+      return;
+    case 'shoveRes':
+      if (m.ok) {
+        S.bump = { dx: m.x - S.pos.x, dz: m.z - S.pos.z, t: 0 };
+        toast(m.out ? `💥 Tu as bousculé ${m.name} : sa lanterne s'est éteinte !` : `💥 Tu as bousculé ${m.name} !`, 2400);
+      } else {
+        S.shoveAt = 0;   // raté : pas d'attente, on peut réessayer
+        toast(`Raté : ${m.why}.`, 2200);
+      }
       return;
     case 'fx':
       if (m.k === 'vie') renderer.burst(m.x, m.z + 40, 30, ['#86dab0', '#fae8c4', '#a187b5']);
-      if (m.k === 'bouscule') { audio.play('bouscule', { x: m.x, z: m.z, range: 600 }); renderer.burst(m.x, m.z + 40, 8, ['#fae8c4', '#dc9b46', '#a187b5']); }
+      if (m.k === 'bouscule') { audio.play('bouscule', { x: m.x, z: m.z, range: 600 }); renderer.burst(m.x, m.z + 40, 14, ['#fae8c4', '#dc9b46', '#a187b5']); renderer.shock(m.x, m.z); }
       return;
     case 'spied': {
       const who = m.inside.length ? `${m.inside.join(', ')} ${m.inside.length > 1 ? 'sont' : 'est'} à l'intérieur.` : 'Personne à l\'intérieur.';
@@ -327,6 +340,7 @@ function onMsg(m) {
       S.bubbles.set('colporteur', { text: m.text, t: performance.now() + 6500, dur: 26 });
       S.peddlerTalk = performance.now() + 32000;
       const d = document.createElement('div'); d.innerHTML = `<b>Le colporteur</b> ${esc(m.text)}`; $('#rChatLog').appendChild(d);
+      chatLine(`<b>Le colporteur</b> ${esc(m.text)}`, 'sys');
       sfx.bell();
       return;
     }
@@ -349,7 +363,9 @@ function onMsg(m) {
       d.innerHTML = `<b>${esc(m.name)}</b> ${esc(m.text)}`;
       log.appendChild(d); while (log.children.length > 60) log.firstChild.remove();
       log.scrollTop = log.scrollHeight;
-      if (m.from !== S.me) sfx.click();
+      const pc = S.byId.get(m.from)?.color;
+      chatLine(`<b style="color:${pc && m.from !== S.me ? pc : 'inherit'}">${m.from === S.me ? 'Toi' : esc(m.name)}</b> ${esc(m.text)}`, m.from === S.me ? 'me' : m.dead ? 'dead' : '');
+      if (m.from !== S.me) { sfx.click(); if (!chatIsOpen()) $('#btnChat').classList.add('unread'); }
       return;
     }
   }
@@ -361,7 +377,7 @@ function onState(m) {
   if (prev !== m.phase) S.sel = null;
   S.captain = m.captain;
   if (!m.quest) S.myTasks = new Set();
-  if (m.quest && !S.quest) setTimeout(() => coach('commande', 'ico-lettre', `<b>Le colporteur passe commande !</b> Va aux postes marqués d'une bulle (puits, bois, moulin, herbes) et réussis le mini-jeu. Commande remplie = <b>un indice sur les loups</b>.`, 11000), 2500);
+  if (m.quest && !S.quest && m.phase === 'jour') setTimeout(() => { if (S.quest && S.phase === 'jour') colporteurLesson(false); }, 3700);
   S.quest = m.quest;
   S.bell = m.bell || null;
   if (S.bell) S.bellOpenAt = performance.now() + Math.max(0, S.bell.openIn);
@@ -391,15 +407,36 @@ function onState(m) {
   else if (m.phase.startsWith('reunion')) renderReunion();
 }
 
+// La commande du colporteur, expliquée pas à pas la première fois (et sur demande : toucher la barre de commande).
+function colporteurLesson(force) {
+  const t = document.body.classList.contains('touch');
+  const wolf = S.role === 'loup-garou';
+  return teach('colporteur', {
+    icon: 'ico-lettre',
+    title: 'La commande du colporteur',
+    intro: "Aujourd'hui, un marchand passe au village. Si vous remplissez sa commande <b>avant la nuit</b>, il vous dira ce qu'il a vu : <b>un indice sur les loups</b>.",
+    steps: [
+      { img: ['ui/obj-bol', 'ui/obj-buches', 'ui/obj-sac', 'ui/obj-panier'], html: "Va à un <b>poste</b> : le puits, le billot, le moulin ou le séchoir d'herbes. Une <b>flèche verte</b> au bord de l'écran montre le plus proche." },
+      { img: 'ui/obj-jeton', html: `Sur place, ${t ? 'touche le bouton du poste' : 'appuie sur <kbd>E</kbd>'}, puis frappe <b>3 fois</b> quand l'aiguille passe dans le <b>vert</b>.` },
+      { img: 'ui/obj-panier', html: "Chacun ne compte <b>qu'une fois par poste</b> : changez de poste et répartissez-vous. La barre en haut montre où en est la commande." },
+      wolf
+        ? { img: 'ui/ico-patte', html: "<b>Tu es loup :</b> au poste, tu peux <b>saboter en douce</b>. Le poste est bloqué un moment… mais si on te voit faire, tu es grillé." }
+        : { img: 'ui/ico-oeil', html: "Ouvre l'œil : un loup peut <b>saboter</b> un poste. Qui traînait près du puits quand il s'est bloqué ?" },
+    ],
+  }, force);
+}
+
 const REASONS = { matin: 'Le village se réveille.', corps: 'Un corps a été découvert !', cloche: 'La cloche a sonné !' };
 const CAUSES = { poison: 'Empoisonné(e) pendant la nuit.', loup: 'Dévoré(e) par les loups cette nuit.', chasseur: 'Touché(e) par la flèche du chasseur.', parti: 'A quitté le village.', vote: 'Éliminé(e) par le village.' };
 
 function enterPhase(ph, prev) {
   const me = S.byId.get(S.me);
+  closeChat();
   if (ph === 'pioche') {
     S.usedLife = S.usedDeath = false; S.captain = null;
     show('game');
     $('#rChatLog').innerHTML = '';
+    $('#chatLog').querySelectorAll('div').forEach((d) => d.remove());
     init2D();
     renderer.anim.clear();
     S.known = new Map();
@@ -468,6 +505,8 @@ function enterPhase(ph, prev) {
   if (ph === 'fin') return showEnd();
   if (ph !== 'chasseur') closePicker();
   $('#reunion').classList.toggle('show', ph.startsWith('reunion') || ph === 'chasseur');
+  document.body.classList.toggle('reunion-on', ph.startsWith('reunion') || ph === 'chasseur');
+  $('#chatWho').textContent = ph.startsWith('reunion') || ph === 'chasseur' ? 'Tout le village t\'entend' : S.byId.get(S.me)?.alive === false ? 'Seuls les fantômes t\'entendent' : 'Seuls tes voisins t\'entendent';
   renderReunion();
 }
 
@@ -649,28 +688,53 @@ $('#gfxLow').onchange = () => { renderer.setLow($('#gfxLow').checked); try { loc
 if (new URLSearchParams(location.search).has('fps')) $('#fps').classList.add('show');
 let fpsN = 0, fpsT = 0, fpsV = 0;
 
-function openChat() { if (!S.me || S.phase === 'home') return; $('#chatBar').classList.add('show'); $('#chatIn').focus(); }
-$('#btnChat').onclick = () => ($('#chatBar').classList.contains('show') ? $('#chatBar').classList.remove('show') : openChat());
+// Discussion : la fenêtre reste ouverte jusqu'à ce qu'on la ferme (✕, 💬, Échap), qu'on fasse une action
+// (bousculer, entrer, sonner…) ou que la phase change. Envoyer un message ne la ferme pas.
+const chatIsOpen = () => $('#chatBox').classList.contains('show');
+function openChat(focus = true) {
+  if (!S.me || S.phase === 'home') return;
+  $('#chatBox').classList.add('show');
+  $('#btnChat').classList.remove('unread');
+  const log = $('#chatLog'); log.scrollTop = log.scrollHeight;
+  if (focus) $('#chatIn').focus();
+}
+function closeChat() {
+  if (!chatIsOpen()) return;
+  $('#chatBox').classList.remove('show');
+  $('#chatIn').blur();
+}
+$('#btnChat').onclick = () => (chatIsOpen() ? closeChat() : openChat());
+$('#chatClose').onclick = closeChat;
 $('#chatBar').onsubmit = (e) => {
   e.preventDefault();
   const v = $('#chatIn').value.trim();
-  // On garde la boîte ouverte pour enchaîner les messages ; Entrée sur une boîte vide (ou Échap, ou 💬) la ferme.
   if (v) { net.toHost({ t: 'chat', text: v }); $('#chatIn').value = ''; $('#chatIn').focus(); return; }
-  $('#chatBar').classList.remove('show'); $('#chatIn').blur();
+  $('#chatIn').blur();   // Entrée sur un message vide : on rend la main au clavier pour se déplacer, la fenêtre reste ouverte
 };
-$('#chatIn').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('#chatBar').classList.remove('show'); $('#chatIn').blur(); } });
+$('#chatIn').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeChat(); } });
+function chatLine(html, cls) {
+  const log = $('#chatLog');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.innerHTML = html;
+  log.appendChild(d);
+  while (log.querySelectorAll('div').length > 50) log.querySelector('div').remove();
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
 
 addEventListener('keydown', (e) => {
   if (mini.on && e.target.tagName !== 'INPUT') { if (e.key.toLowerCase() === 'e' || e.key === ' ') { miniHit(); e.preventDefault(); } if (e.key === 'Escape') closeMini(); return; }
-  if (e.key === 'Enter' && e.target.tagName !== 'INPUT' && S.phase && S.phase !== 'home' && S.phase !== 'lobby') { openChat(); e.preventDefault(); return; }
+  if (e.key === 'Enter' && e.target.tagName !== 'INPUT' && S.phase && S.phase !== 'home' && S.phase !== 'lobby' && !teachOpen() && !confirmOpen()) { openChat(); e.preventDefault(); return; }
+  if (e.key === 'Escape' && chatIsOpen() && e.target.tagName !== 'INPUT') { closeChat(); return; }
   if (e.target.tagName === 'INPUT') return;
   keys.add(e.key.toLowerCase());
   if (e.key.toLowerCase() === 'f') $('#fps').classList.toggle('show');
   if (!S.phase || S.phase === 'lobby' || S.phase === 'home') return;
-  if (confirmOpen() || document.getElementById('guide')?.classList.contains('show')) return;
+  if (confirmOpen() || teachOpen() || document.getElementById('guide')?.classList.contains('show')) return;
   const k = e.key.toLowerCase();
   const a = currentActions().find((x) => x.key.toLowerCase() === k);
-  if (a) { a.run(); e.preventDefault(); }
+  if (a) { closeChat(); a.run(); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -730,6 +794,7 @@ function currentActions() {
       const d = dist(S.pos, q); if (d < nd) { nd = d; near = p; }
     }
     const cd = Math.max(0, (S.shoveAt || 0) - performance.now());
+    if (near && !S.coachShove) { S.coachShove = true; coach('bousculer', 'ico-patte', `<b>Bousculer</b> (${keyOr('B', 'bouton « Bousculer »')}) : tu pousses ton voisin d'un bon mètre. <b>La nuit, sa lanterne s'éteint.</b> Une fois toutes les 6 s.`, 8000); }
     if (near) acts.push({ key: 'B', label: cd ? `Bousculer <span class="cd">${Math.ceil(cd / 1000)} s</span>` : `Bousculer ${esc(near.name)}`, disabled: cd > 0,
       run: () => { if (cd) return; S.shoveAt = performance.now() + 6000; net.toHost({ t: 'shove', target: near.id }); } });
   }
@@ -782,7 +847,7 @@ function renderActions() {
     b.className = 'btn ' + (a.cls || '');
     b.innerHTML = `${a.icon ? `<img class="ai" src="${icon(a.icon)}" alt="">` : a.img ? `<img class="ai" src="${BASE}${a.img}" alt="">` : ''}<kbd>${a.key}</kbd> ${a.label}`;
     b.disabled = !!a.disabled;
-    b.onclick = () => a.run();
+    b.onclick = () => { closeChat(); a.run(); };
     el.appendChild(b);
   }
 }
@@ -790,6 +855,20 @@ function renderActions() {
 // ====================== Mini-jeu des postes ======================
 // Une aiguille va et vient : il faut frapper 3 fois quand elle passe dans la zone verte.
 const mini = { on: false };
+$('#quest').addEventListener('click', () => colporteurLesson(true));
+$('#quest').insertAdjacentHTML('beforeend', '<span class="q-help" title="Comment ça marche ?">?</span>');
+
+// Poste de la commande le plus proche, pas encore fait par moi : la flèche verte y mène.
+function questTarget(me) {
+  if (S.phase !== 'jour' || !S.quest || S.quest.ok || !me?.alive || S.inHouse) return null;
+  let best = null, bd = Infinity;
+  for (const st of STATIONS) {
+    if (S.myTasks.has(st.id) || (S.quest.broken[st.id] || 0) > Date.now()) continue;
+    const d = dist(S.pos, st); if (d < bd) { bd = d; best = st; }
+  }
+  return best;
+}
+
 function openMini(st) {
   Object.assign(mini, { on: true, st, hits: 0, t0: performance.now(), zone: 0.2 + Math.random() * 0.55, speed: 2.2 + Math.random() * 0.8 });
   $('#miniImg').src = `${BASE}assets/ui/obj-${st.obj}.webp`;
@@ -887,9 +966,16 @@ function loop(now) {
   }
   const len = Math.hypot(dx, dz);
   S.moving = len > 0.05;
-  if (S.push) {   // on vient d'être bousculé
-    const P = S.push; P.t += dt / 0.28;
-    const k = Math.min(1, P.t), v = (1 - k) * 330 * dt;
+  if (S.bump && !S.push && !S.lunge) {   // élan de celui qui bouscule : un petit pas vers l'autre, puis retour
+    const B = S.bump; B.t += dt / 0.22;
+    const L = Math.hypot(B.dx, B.dz) || 1, k = Math.min(1, B.t), v = Math.cos(k * Math.PI) * 150 * dt;
+    [S.pos.x, S.pos.z] = step(S.pos.x, S.pos.z, (B.dx / L) * v, (B.dz / L) * v);
+    S.f = dirFrom(B.dx, B.dz);
+    if (k >= 1) S.bump = null;
+  }
+  if (S.push) {   // on vient d'être bousculé : on recule d'environ 110 px
+    const P = S.push; P.t += dt / 0.36;
+    const k = Math.min(1, P.t), v = (1 - k) * 610 * dt;
     [S.pos.x, S.pos.z] = step(S.pos.x, S.pos.z, P.dx * v, P.dz * v);
     S.moving = true;
     if (k >= 1) S.push = null;
@@ -963,6 +1049,7 @@ function loop(now) {
     npc: S.quest && (S.phase === 'jour' || S.phase === 'pioche') ? { talking: performance.now() < (S.peddlerTalk || 0) } : null,
     stations: S.phase === 'jour' && S.quest && !S.quest.ok ? STATIONS.map((s) => ({ ...s, state: S.myTasks.has(s.id) ? 'done' : (S.quest.broken[s.id] || 0) > Date.now() ? 'broken' : 'todo' })) : null,
     lightR: S.role === 'petite-fille' ? 400 : 290,
+    guideTo: questTarget(me),
     homeIdx: me?.house, compass: me?.alive && !S.inHouse && (S.phase === 'pioche' || (S.phase === 'nuit') || (S.phase === 'jour' && S.hour > 17.8)),
   });
 
@@ -1005,7 +1092,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-$('#btnExit').onclick = () => net.toHost({ t: 'house' });
+$('#btnExit').onclick = () => { closeChat(); net.toHost({ t: 'house' }); };
 
 // Son : tout / sans musique / muet (mémorisé)
 const SOUND_LABEL = ['Son : tout', 'Son : sans musique', 'Son : coupé'];

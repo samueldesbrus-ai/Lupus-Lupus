@@ -1,5 +1,5 @@
 // Aide aux joueurs : cinématique d'intro, guide illustré « Comment jouer », bulles d'aide au bon moment, fenêtre de confirmation.
-import { audio } from './audio.js?v=20261201235532';
+import { audio } from './audio.js?v=20261202132450';
 
 const BASE = document.documentElement.dataset.base || '';
 const touch = () => document.body.classList.contains('touch');
@@ -88,6 +88,9 @@ export function guideFirstTime() {
   else if (!seen('guide')) openGuide();
 }
 
+// Toute première ouverture du jeu sur cet appareil : la cinématique se lance d'elle-même, dès l'accueil.
+export function introFirstOpen() { if (!seen('intro')) playIntro(); }
+
 // ---------- Cinématique d'intro ----------
 export function playIntro() {
   mark('intro');
@@ -119,7 +122,18 @@ export function playIntro() {
     v.onended = close;
     v.onerror = close;
     bs.style.display = 'none';
-    bs.onclick = () => { v.muted = false; v.play().catch(() => {}); bs.style.display = 'none'; };
+    // Le navigateur coupe le son tant qu'on n'a pas touché l'écran : un toucher sur la vidéo le rétablit
+    // (et reprend au début si on n'avait vu que les premières secondes).
+    const unmute = (e) => {
+      if (e && e.target.closest && e.target.closest('.i-skip')) return;
+      if (!v.muted || audio.mode === 2) return;
+      v.muted = false;
+      if (v.currentTime < 8) v.currentTime = 0;
+      v.play().catch(() => {});
+      bs.style.display = 'none';
+    };
+    bs.onclick = (e) => { e.stopPropagation(); unmute(); };
+    o.onpointerdown = unmute;
     o.classList.add('show');
     audio.hush(true);
     v.muted = audio.mode === 2;   // « son : aucun » dans le jeu
@@ -152,6 +166,39 @@ export function coach(key, icon, html, ms = 8000) {
   coachT = setTimeout(() => c.classList.remove('show'), ms);
 }
 export const keyOr = (k, btn) => (touch() ? btn : `<kbd>${k}</kbd>`);
+
+// ---------- Carte « Nouveau ! » : expliquer un mécanisme la première fois qu'il apparaît ----------
+// steps : [{ img: 'ui/obj-bol' | ['ui/obj-bol', …], html }]. force : la rouvrir même si déjà vue (rappel).
+export function teach(key, { icon, title, intro, steps, ok = 'Compris !' }, force = false) {
+  if (!force && key && seen('t-' + key)) return Promise.resolve(false);
+  if (key) mark('t-' + key);
+  return new Promise((res) => {
+    let m = document.getElementById('teach');
+    if (!m) {
+      m = document.createElement('div');
+      m.id = 'teach';
+      m.innerHTML = `<div class="tc-card"><div class="tc-tag">Nouveau !</div><img class="tc-icon" alt="">
+        <div class="tc-title"></div><div class="tc-intro"></div><ol class="tc-steps"></ol>
+        <button class="btn tc-ok" type="button"></button></div>`;
+      document.body.appendChild(m);
+    }
+    m.querySelector('.tc-icon').src = `${BASE}assets/ui/${icon}.webp`;
+    m.querySelector('.tc-title').textContent = title;
+    m.querySelector('.tc-intro').innerHTML = intro || '';
+    m.querySelector('.tc-steps').innerHTML = steps.map((st, i) => {
+      const imgs = [].concat(st.img || []).map((u) => `<img src="${BASE}assets/${u}.webp" alt="">`).join('');
+      return `<li style="animation-delay:${0.15 + i * 0.18}s"><span class="tc-n">${i + 1}</span><span class="tc-imgs">${imgs}</span><span class="tc-t">${st.html}</span></li>`;
+    }).join('');
+    m.querySelector('.tc-ok').textContent = ok;
+    const done = () => { m.classList.remove('show'); removeEventListener('keydown', onKey, true); res(true); };
+    const onKey = (e) => { if (e.key === 'Enter' || e.key === 'Escape' || e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); done(); } };
+    m.querySelector('.tc-ok').onclick = done;
+    m.onclick = (e) => { if (e.target === m) done(); };
+    addEventListener('keydown', onKey, true);
+    m.classList.remove('show'); void m.offsetWidth; m.classList.add('show');
+  });
+}
+export const teachOpen = () => document.getElementById('teach')?.classList.contains('show');
 
 // ---------- Fenêtre de confirmation ----------
 export function confirmBox(icon, title, text, ok = 'Confirmer', cancel = 'Annuler') {
