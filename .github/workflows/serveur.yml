@@ -56,3 +56,27 @@ jobs:
           try "identifiant + jeton sans tiret" "$TURN_ID" "${TURN_TOKEN//-/}"
           case "$TURN_TOKEN" in *-*) try "moitiés du jeton (1|2)" "${TURN_TOKEN%%-*}" "${TURN_TOKEN#*-}"; try "moitiés du jeton (2|1)" "${TURN_TOKEN#*-}" "${TURN_TOKEN%%-*}";; esac
           try "inversé" "$TURN_TOKEN" "$TURN_ID"
+      - name: Retrouver l'identifiant de la clé TURN (liste des clés du compte)
+        if: steps.check.outputs.ok == 'true'
+        working-directory: serveur
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TURN_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+        run: |
+          if [ -z "$TURN_TOKEN" ]; then exit 0; fi
+          ACC="$CF_ACCOUNT"
+          if [ -z "$ACC" ]; then ACC=$(curl -s -H "Authorization: Bearer $CF_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id'); fi
+          curl -s -H "Authorization: Bearer $CF_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACC/calls/turn_keys" > /tmp/keys.json
+          echo "Liste des clés TURN : succès=$(jq -r '.success' /tmp/keys.json) ; nombre=$(jq -r '.result | length' /tmp/keys.json 2>/dev/null) ; erreurs=$(jq -c '[.errors[]?.message]' /tmp/keys.json)"
+          for uid in $(jq -r '.result[]?.uid' /tmp/keys.json); do
+            name=$(jq -r --arg u "$uid" '.result[] | select(.uid==$u) | .name' /tmp/keys.json)
+            code=$(curl -s -o /tmp/r.json -w "%{http_code}" -X POST "https://rtc.live.cloudflare.com/v1/turn/keys/$uid/credentials/generate-ice-servers" -H "Authorization: Bearer $TURN_TOKEN" -H "Content-Type: application/json" -d '{"ttl": 600}')
+            echo "Clé « $name » (identifiant de ${#uid} caractères) : réponse $code ; relais : $(grep -o 'turn:' /tmp/r.json | wc -l) adresses"
+            if [ "$code" = "201" ] || [ "$code" = "200" ]; then
+              printf '%s' "$uid" | npx wrangler secret put TURN_KEY_ID
+              echo "Identifiant correct trouvé et installé dans le serveur."
+              break
+            fi
+          done
