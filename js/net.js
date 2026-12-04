@@ -7,7 +7,7 @@
 // - un battement de cœur toutes les 2 s détecte les connexions mortes en silence ;
 // - le joueur se reconnecte tout seul pendant 2 minutes, l'hôte se réinscrit au serveur s'il l'a perdu.
 
-import { SERVEUR } from './config.js?v=20261204142616';
+import { SERVEUR } from './config.js?v=20261204144643';
 
 const PREFIX = 'lupuslupus-';
 const PEERJS_TURN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
@@ -68,7 +68,7 @@ export class Net {
     if (new URLSearchParams(location.search).has('peer')) return [];          // test local sans internet
     if (this.server) {
       try {
-        const r = await fetch(this.server + '/turn');
+        const r = await fetch(`${this.server}/turn?salle=${encodeURIComponent(this.code || '')}&id=${encodeURIComponent(this.id || '')}`);
         if (r.ok) { const j = await r.json(); if (j.iceServers) return j.iceServers; }
       } catch {}
     }

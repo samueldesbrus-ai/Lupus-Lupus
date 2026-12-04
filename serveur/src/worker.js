@@ -20,7 +20,14 @@ export default {
       const stub = env.SALLES.get(env.SALLES.idFromName(m[1]));
       return stub.fetch(req);
     }
-    if (url.pathname === '/turn') return turn(env);
+    if (url.pathname === '/turn') {
+      // Accès au relais réservé aux joueurs connectés à une salle ouverte (personne d'autre ne peut l'utiliser)
+      const code = url.searchParams.get('salle') || '', id = (url.searchParams.get('id') || '').replace(/[^a-z0-9]/gi, '').slice(0, 24);
+      if (!/^[A-Z]{4}$/.test(code) || !id) return new Response('Refusé', { status: 403, headers: CORS });
+      const ok = await env.SALLES.get(env.SALLES.idFromName(code)).fetch(`https://salle/joueur?id=${id}`);
+      if (!ok.ok) return new Response('Refusé', { status: 403, headers: CORS });
+      return turn(env);
+    }
     if (url.pathname === '/') return new Response('Mala Luna : serveur de parties en ligne.', { headers: CORS });
     return new Response('Introuvable', { status: 404, headers: CORS });
   },
@@ -56,6 +63,10 @@ export class Salle {
 
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/joueur') {   // ce joueur est-il connecté à cette salle en ce moment ?
+      const id = url.searchParams.get('id');
+      return new Response(null, { status: this.host && this.socks.has(id) ? 204 : 403 });
+    }
     const code = url.pathname.split('/').pop();
     const mode = url.searchParams.get('mode');
     const id = (url.searchParams.get('id') || '').replace(/[^a-z0-9]/gi, '').slice(0, 24);
