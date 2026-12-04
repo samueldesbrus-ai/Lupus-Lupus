@@ -43,3 +43,16 @@ jobs:
           if [ -z "$TURN_ID" ] || [ -z "$TURN_TOKEN" ]; then echo "Pas de clé TURN : le vocal marchera surtout en wifi."; exit 0; fi
           printf '%s' "$TURN_ID" | npx wrangler secret put TURN_KEY_ID
           printf '%s' "$TURN_TOKEN" | npx wrangler secret put TURN_KEY_API_TOKEN
+      - name: Vérifier le relais TURN (sans afficher les clés)
+        if: steps.check.outputs.ok == 'true'
+        env:
+          TURN_ID: ${{ secrets.TURN_KEY_ID }}
+          TURN_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+        run: |
+          if [ -z "$TURN_ID" ]; then echo "Pas de clé TURN."; exit 0; fi
+          echo "Longueurs : identifiant ${#TURN_ID} caractères, jeton ${#TURN_TOKEN} caractères"
+          for ordre in normal inverse; do
+            if [ $ordre = normal ]; then K="$TURN_ID"; T="$TURN_TOKEN"; else K="$TURN_TOKEN"; T="$TURN_ID"; fi
+            code=$(curl -s -o /tmp/r.json -w "%{http_code}" -X POST "https://rtc.live.cloudflare.com/v1/turn/keys/$K/credentials/generate-ice-servers" -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d '{"ttl": 600}')
+            echo "Ordre $ordre : réponse $code ; relais : $(grep -o 'turn:' /tmp/r.json | wc -l) adresses ; $(grep -o '"error":"[^"]*"' /tmp/r.json)"
+          done
