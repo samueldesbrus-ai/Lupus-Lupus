@@ -43,12 +43,13 @@ async function turn(env) {
       headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ ttl: 6 * 3600 }),
     });
+    if (!r.ok) return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }], erreur: r.status, detail: (await r.text()).slice(0, 200) });
     const j = await r.json();
     // les adresses en port 53 font souvent attendre les navigateurs : on les retire
     for (const s of j.iceServers || []) if (Array.isArray(s.urls)) s.urls = s.urls.filter((u) => !/:53(\?|$)/.test(u));
     return json(j);
-  } catch {
-    return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+  } catch (e) {
+    return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }], erreur: String(e).slice(0, 200) });
   }
 }
 
