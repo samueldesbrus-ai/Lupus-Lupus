@@ -34,6 +34,7 @@ export default {
 };
 
 // Accès TURN de Cloudflare Realtime (1 000 Go gratuits par mois) pour le vocal quand le direct est impossible.
+let turnPick = null;   // combinaison de clés qui a fonctionné (gardée en mémoire)
 async function turn(env) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
@@ -44,14 +45,24 @@ async function turn(env) {
     headers: { Authorization: `Bearer ${ktok}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ ttl: 6 * 3600 }),
   });
+  // Plusieurs façons d'avoir rangé les valeurs (chaîne « 32 caractères-32 caractères », clés inversées…) :
+  // on essaie les combinaisons plausibles et on retient celle que Cloudflare accepte.
+  const cands = [[id, tok], [id, tok.replace(/[-\s]/g, '')]];
+  for (const v of [tok, id]) if (v.includes('-')) { const [a, b] = v.split('-'); cands.push([a, b], [b, a]); }
+  cands.push([tok, id]);
   try {
-    let r = await ask(id, tok), inverse = false;
-    if (!r.ok) { const r2 = await ask(tok, id); if (r2.ok) { r = r2; inverse = true; } }   // les deux clés ont pu être inversées
-    if (!r.ok) return json({ iceServers: stun, erreur: r.status, detail: (await r.text()).slice(0, 200), idLen: id.length, tokLen: tok.length });
+    let r = null, last = null;
+    const order = turnPick != null ? [cands[turnPick], ...cands] : cands;
+    for (const [k, t] of order) {
+      if (!k || !t) continue;
+      r = await ask(k, t);
+      if (r.ok) { turnPick = cands.findIndex((c) => c[0] === k && c[1] === t); break; }
+      last = r; r = null;
+    }
+    if (!r) return json({ iceServers: stun, erreur: last?.status, detail: last ? (await last.text()).slice(0, 200) : '' });
     const j = await r.json();
     // les adresses en port 53 font souvent attendre les navigateurs : on les retire
     for (const s of j.iceServers || []) if (Array.isArray(s.urls)) s.urls = s.urls.filter((u) => !/:53(\?|$)/.test(u));
-    if (inverse) j.inverse = true;
     return json(j);
   } catch (e) {
     return json({ iceServers: stun, erreur: String(e).slice(0, 200) });
