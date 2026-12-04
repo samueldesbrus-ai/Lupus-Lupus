@@ -36,20 +36,25 @@ export default {
 // Accès TURN de Cloudflare Realtime (1 000 Go gratuits par mois) pour le vocal quand le direct est impossible.
 async function turn(env) {
   const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
+  const stun = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+  const id = (env.TURN_KEY_ID || '').trim(), tok = (env.TURN_KEY_API_TOKEN || '').trim();
+  if (!id || !tok) return json({ iceServers: stun, erreur: 'clés absentes' });
+  const ask = (kid, ktok) => fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(kid)}/credentials/generate-ice-servers`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ktok}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ttl: 6 * 3600 }),
+  });
   try {
-    const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ttl: 6 * 3600 }),
-    });
-    if (!r.ok) return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }], erreur: r.status, detail: (await r.text()).slice(0, 200) });
+    let r = await ask(id, tok), inverse = false;
+    if (!r.ok) { const r2 = await ask(tok, id); if (r2.ok) { r = r2; inverse = true; } }   // les deux clés ont pu être inversées
+    if (!r.ok) return json({ iceServers: stun, erreur: r.status, detail: (await r.text()).slice(0, 200), idLen: id.length, tokLen: tok.length });
     const j = await r.json();
     // les adresses en port 53 font souvent attendre les navigateurs : on les retire
     for (const s of j.iceServers || []) if (Array.isArray(s.urls)) s.urls = s.urls.filter((u) => !/:53(\?|$)/.test(u));
+    if (inverse) j.inverse = true;
     return json(j);
   } catch (e) {
-    return json({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }], erreur: String(e).slice(0, 200) });
+    return json({ iceServers: stun, erreur: String(e).slice(0, 200) });
   }
 }
 
