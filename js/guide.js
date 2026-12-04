@@ -1,5 +1,5 @@
 // Aide aux joueurs : cinématique d'intro, guide illustré « Comment jouer », bulles d'aide au bon moment, fenêtre de confirmation.
-import { audio } from './audio.js?v=20261202132505';
+import { audio } from './audio.js?v=20261204142616';
 
 const BASE = document.documentElement.dataset.base || '';
 const touch = () => document.body.classList.contains('touch');

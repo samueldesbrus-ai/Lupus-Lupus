@@ -31,3 +31,15 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx wrangler deploy
+      - name: Relais TURN du vocal (si les clés sont fournies)
+        if: steps.check.outputs.ok == 'true'
+        working-directory: serveur
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TURN_ID: ${{ secrets.TURN_KEY_ID }}
+          TURN_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+        run: |
+          if [ -z "$TURN_ID" ] || [ -z "$TURN_TOKEN" ]; then echo "Pas de clé TURN : le vocal marchera surtout en wifi."; exit 0; fi
+          printf '%s' "$TURN_ID" | npx wrangler secret put TURN_KEY_ID
+          printf '%s' "$TURN_TOKEN" | npx wrangler secret put TURN_KEY_API_TOKEN

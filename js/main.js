@@ -1,14 +1,14 @@
 // Mala Luna — point d'entrée : écrans, réception des messages, rendu 2D, commandes.
-import { Net } from './net.js?v=20261202132505';
-import { Host } from './host.js?v=20261202132505';
-import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261202132505';
-import { Renderer2D, ambiance } from './render2d.js?v=20261202132505';
-import { Voix, hearing } from './voix.js?v=20261202132505';
-import { openGuide, guideFirstTime, introFirstOpen, coach, keyOr, confirmBox, confirmOpen, teach, teachOpen } from './guide.js?v=20261202132505';
-import { Cards } from './cards.js?v=20261202132505';
-import { sfx, audio } from './audio.js?v=20261202132505';
-import { CARTE } from './carte.js?v=20261202132505';
-import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261202132505';
+import { Net } from './net.js?v=20261204142616';
+import { Host } from './host.js?v=20261204142616';
+import { ROLES, SPECIALS, cardUrl } from './roles.js?v=20261204142616';
+import { Renderer2D, ambiance } from './render2d.js?v=20261204142616';
+import { Voix, hearing } from './voix.js?v=20261204142616';
+import { openGuide, guideFirstTime, introFirstOpen, coach, keyOr, confirmBox, confirmOpen, teach, teachOpen } from './guide.js?v=20261204142616';
+import { Cards } from './cards.js?v=20261204142616';
+import { sfx, audio } from './audio.js?v=20261204142616';
+import { CARTE } from './carte.js?v=20261204142616';
+import { HOUSES, PLACE, BELL, RANGE, SPEED, MAP, step, dirFrom, describe, riverX, onBridge, STATIONS, STATION_RANGE } from './world2d.js?v=20261204142616';
 
 const $ = (s) => document.querySelector(s);
 const net = new Net();
@@ -1135,7 +1135,8 @@ soundBtn();
 
 
 // ====================== Vocal de proximité ======================
-const VOCAL = new URLSearchParams(location.search).has('vocal');
+// vocal de proximité : proposé à tous (le joueur choisit de l'activer) ; ?novocal pour le masquer
+const VOCAL = !new URLSearchParams(location.search).has('novocal');
 const voix = new Voix({ send: (to, d) => net.toHost({ t: 'rtc', to, d }), iceServers: () => net.iceServers() });
 const voiceLevels = new Map();
 window.__dbg.voix = voix;
@@ -1175,8 +1176,10 @@ function listener(id) {
   return { id, x: q?.x ?? 0, z: q?.z ?? 0, inH: !!q?.inH, house: pl?.house, alive: pl ? pl.alive : true };
 }
 setInterval(() => {
-  // vocal mis de côté pour l'instant : visible seulement avec ?vocal dans l'adresse
   vbtn.style.display = VOCAL && S.me && S.phase !== 'home' ? 'block' : 'none';
+  // une fois par appareil : on présente le vocal (quand ni l'intro ni le guide ne sont à l'écran)
+  if (VOCAL && !voix.on && S.me && S.phase === 'lobby' && !document.querySelector('#intro.show, #guide.show'))
+    coach('vocal', 'ico-parole', `🎙️ <b>Vocal de proximité :</b> touche le bouton micro en bas à droite. Tu entends les joueurs proches de toi, et tout le monde au conseil. <b>Mets des écouteurs !</b>`, 11000);
   if (!voix.on) return;
   // joueurs partis : on coupe
   const present = new Set((S.phase === 'lobby' ? S.lobbyPlayers : S.players)?.map((p) => p.id) || []);
